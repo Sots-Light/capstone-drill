@@ -88,9 +88,14 @@ describe("HTTP server skeleton", () => {
   });
 
   it("uses PORT or defaults to 3000, rejecting invalid port values", () => {
-    assert.deepEqual(getConfig({}), { port: 3000 });
-    assert.deepEqual(getConfig({ PORT: "4321" }), { port: 4321 });
-    assert.throws(() => getConfig({ PORT: "70000" }), /PORT/);
-    assert.throws(() => getConfig({ PORT: "not-a-port" }), /PORT/);
+    const tokenSecret = "build-7-server-test-secret-32-bytes-min";
+    assert.deepEqual(getConfig({ TOKEN_SECRET: tokenSecret }), { port: 3000, tokenSecret });
+    assert.deepEqual(
+      getConfig({ PORT: "4321", TOKEN_SECRET: tokenSecret }),
+      { port: 4321, tokenSecret },
+    );
+    assert.throws(() => getConfig({ PORT: "70000", TOKEN_SECRET: tokenSecret }), /PORT/);
+    assert.throws(() => getConfig({ PORT: "not-a-port", TOKEN_SECRET: tokenSecret }), /PORT/);
+    assert.throws(() => getConfig({}), /TOKEN_SECRET/);
   });
 });

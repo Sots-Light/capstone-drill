@@ -1,13 +1,6 @@
 import { DomainError } from "../domain/errors.js";
+import { createGuards } from "./guards.js";
 import { createRouter } from "./router.js";
-
-function requireUserId(request) {
-  const userId = request.headers["x-user-id"];
-  if (typeof userId !== "string" || userId.trim() === "") {
-    throw new DomainError("VALIDATION", "The x-user-id header is required");
-  }
-  return userId.trim();
-}
 
 function parseBoolean(value, field) {
   if (value === undefined) return undefined;
@@ -40,26 +33,23 @@ function eventCriteria(searchParams) {
   return criteria;
 }
 
-export function createApiRouter({ eventService, bookingService }) {
+export function createApiRouter({ authService, eventService, bookingService, tokenSecret }) {
   const router = createRouter();
+  const guards = createGuards({ authService, tokenSecret });
 
-  router.add("POST", "/api/events", async ({ request }) => ({
+  router.add("POST", "/api/auth/signup", async ({ request }) => ({
     statusCode: 201,
-    body: await eventService.createEvent(requireUserId(request), request.body),
+    body: await authService.signUp(request.body),
   }));
 
-  router.add("POST", "/api/events/:id/tiers", async ({ request, params }) => ({
-    statusCode: 201,
-    body: await eventService.addTier(requireUserId(request), params.id, request.body),
+  router.add("POST", "/api/auth/login", async ({ request }) => ({
+    body: await authService.logIn(request.body),
   }));
 
-  router.add("POST", "/api/events/:id/publish", async ({ request, params }) => ({
-    body: await eventService.publishEvent(requireUserId(request), params.id),
-  }));
-
-  router.add("POST", "/api/events/:id/unpublish", async ({ request, params }) => ({
-    body: await eventService.unpublishEvent(requireUserId(request), params.id),
-  }));
+  router.add("GET", "/api/auth/me", async ({ request }) => {
+    const user = await guards.requireUser(request);
+    return { body: await authService.getMe(user.id) };
+  });
 
   router.add("GET", "/api/events", async ({ searchParams }) => ({
     body: await eventService.searchEvents(
@@ -68,26 +58,108 @@ export function createApiRouter({ eventService, bookingService }) {
     ),
   }));
 
-  router.add("POST", "/api/bookings", async ({ request }) => ({
-    statusCode: 201,
-    body: await bookingService.createBooking(requireUserId(request), request.body),
+  router.add("GET", "/api/events/:id", async ({ params }) => ({
+    body: await eventService.getEvent(params.id),
   }));
 
-  router.add("POST", "/api/bookings/:reference/pay", async ({ request, params }) => ({
-    body: await bookingService.payForBooking(requireUserId(request), params.reference),
-  }));
+  router.add("POST", "/api/events", async ({ request }) => {
+    const user = await guards.requireRole("organizer")(request);
+    return {
+      statusCode: 201,
+      body: await eventService.createEvent(user.id, request.body),
+    };
+  });
 
-  router.add("POST", "/api/bookings/:reference/tickets/:ticketId/refund", async ({ request, params }) => ({
-    body: await bookingService.refundTicket(
-      requireUserId(request),
-      params.reference,
-      params.ticketId,
-    ),
-  }));
+  router.add("POST", "/api/events/:id/tiers", async ({ request, params }) => {
+    const user = await guards.requireRole("organizer")(request);
+    return {
+      statusCode: 201,
+      body: await eventService.addTier(user.id, params.id, request.body),
+    };
+  });
 
-  router.add("POST", "/api/bookings/:reference/cancel", async ({ request, params }) => ({
-    body: await bookingService.cancelBooking(requireUserId(request), params.reference),
-  }));
+  router.add("POST", "/api/events/:id/publish", async ({ request, params }) => {
+    const user = await guards.requireRole("organizer")(request);
+    return { body: await eventService.publishEvent(user.id, params.id) };
+  });
+
+  router.add("POST", "/api/events/:id/unpublish", async ({ request, params }) => {
+    const user = await guards.requireRole("organizer")(request);
+    return { body: await eventService.unpublishEvent(user.id, params.id) };
+  });
+
+  router.add("GET", "/api/organizer/events", async ({ request }) => {
+    const user = await guards.requireRole("organizer")(request);
+    return { body: await eventService.listOrganizerEvents(user.id) };
+  });
+
+  router.add("POST", "/api/bookings", async ({ request }) => {
+    const user = await guards.requireRole("attendee")(request);
+    return {
+      statusCode: 201,
+      body: await bookingService.createBooking(user.id, request.body),
+    };
+  });
+
+  router.add("GET", "/api/bookings", async ({ request }) => {
+    const user = await guards.requireRole("attendee")(request);
+    return { body: await bookingService.listBookingsForAttendee(user.id) };
+  });
+
+  router.add("GET", "/api/bookings/:reference", async ({ request, params }) => {
+    const user = await guards.requireRole("attendee")(request);
+    return {
+      body: await bookingService.getBookingForAttendee(user.id, params.reference),
+    };
+  });
+
+  router.add("POST", "/api/bookings/:reference/pay", async ({ request, params }) => {
+    const user = await guards.requireRole("attendee")(request);
+    const paymentToken = request.body?.paymentToken ?? "mock-card-approved";
+    if (!["mock-card-approved", "mock-card-declined"].includes(paymentToken)) {
+      throw new DomainError("VALIDATION", "Payment token is not a supported mock result");
+    }
+    return {
+      body: await bookingService.payForBooking(user.id, params.reference, paymentToken),
+    };
+  });
+
+  router.add("POST", "/api/bookings/:reference/tickets/:ticketId/refund", async ({ request, params }) => {
+    const user = await guards.requireRole("attendee")(request);
+    return {
+      body: await bookingService.refundTicket(user.id, params.reference, params.ticketId),
+    };
+  });
+
+  router.add("POST", "/api/bookings/:reference/cancel", async ({ request, params }) => {
+    const user = await guards.requireRole("attendee")(request);
+    return {
+      body: await bookingService.cancelBooking(user.id, params.reference),
+    };
+  });
+
+  router.add("GET", "/api/admin/organizers", async ({ request }) => {
+    await guards.requireAdmin(request);
+    return { body: await authService.listPendingOrganizers() };
+  });
+
+  router.add("POST", "/api/admin/organizers/:id/approve", async ({ request, params }) => {
+    await guards.requireAdmin(request);
+    return { body: await authService.setOrganizerStatus(params.id, "active") };
+  });
+
+  router.add("POST", "/api/admin/organizers/:id/reject", async ({ request, params }) => {
+    await guards.requireAdmin(request);
+    return { body: await authService.setOrganizerStatus(params.id, "rejected") };
+  });
+
+  router.add("POST", "/api/admin/staff", async ({ request }) => {
+    await guards.requireAdmin(request);
+    return {
+      statusCode: 201,
+      body: await authService.createStaff(request.body),
+    };
+  });
 
   return router;
 }

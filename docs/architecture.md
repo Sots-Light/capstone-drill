@@ -1,4 +1,4 @@
-# Build 3-6 architecture and state diagrams
+# Build 3-7 architecture and state diagrams
 
 ## Application layers
 
@@ -18,7 +18,7 @@ flowchart TD
 
 Build 3 introduced the router and server skeleton. Build 4 added services and a memory repository for API tests. Build 5 uses the SQLite repository for the running server so data survives restarts.
 
-Build 6 adds a browser interface that calls one mock API module. Its mock data remains separate from the server database; Build 7 will replace the mock API's internals with real HTTP requests.
+Build 6 introduced the browser interface and a mock API. Build 7 replaces that mock API with same-origin HTTP requests, adds signed bearer-token authentication, and persists accounts and app data in SQLite.
 
 ## HTTP request and data flow
 
@@ -29,8 +29,7 @@ flowchart LR
   Node --> App["HTTP app<br/>src/http/app.js"]
   App --> Router{"Router<br/>method + path"}
 
-  Browser["Build 6 pages<br/>public/*.html + JS"] --> MockAPI["Browser mock API<br/>public/js/api.js"]
-  MockAPI --> MockData[("Build 6 mock data<br/>public/js/mockData.js")]
+  Browser["Build 7 pages<br/>public/*.html + JS"] -->|"fetch + bearer token"| Node
 
   Router -->|"GET /health"| Health["Health route"]
   Health -->|"200 JSON<br/>{ status: ok }"| App
@@ -43,15 +42,20 @@ flowchart LR
   Router -->|"POST /api/events<br/>tiers, publish, unpublish"| EventRoutes["Event API routes"]
   Router -->|"GET /api/events"| SearchRoute["Event search route"]
   Router -->|"POST /api/bookings<br/>pay, refund ticket, cancel"| BookingRoutes["Booking API routes"]
+  Router -->|"signup, login, admin actions"| AuthRoutes["Authentication and admin routes"]
   Router -->|"unknown /api path"| NotFound["JSON 404<br/>NOT_FOUND"]
   EventRoutes --> EventService["Event service"]
   SearchRoute --> EventService
   BookingRoutes --> BookingService["Booking service"]
+  AuthRoutes --> AuthService["Authentication service"]
+  AuthService --> Passwords["scrypt password hashes"]
+  AuthService --> Tokens["Signed, expiring HS256 tokens"]
   EventService -->|"validate and apply event rules"| Domain["Domain rules<br/>search, sorting, state machine"]
   BookingService -->|"validate booking transitions"| Domain
   EventService --> Repository["Async memory repository"]
   BookingService --> Repository
   Repository --> Store[("SQLite events,<br/>tiers, bookings and tickets")]
+  Repository --> Users[("SQLite accounts<br/>email, hash and role")]
   BookingService -->|"charge or refund amount in kobo"| Gateway["Mock payment gateway<br/>simulated only; no card data"]
   Gateway -->|"approved or declined"| BookingService
   BookingService -->|"JSON booking response"| App
@@ -68,12 +72,12 @@ flowchart LR
   classDef error fill:#f8cecc,stroke:#b85450,color:#000;
   class Client client;
   class Node,App server;
-  class Router,Health,Static,Public,EventRoutes,SearchRoute,BookingRoutes route;
-  class EventService,BookingService,Domain,Repository,Store,Gateway serviceLayer;
+  class Router,Health,Static,Public,EventRoutes,SearchRoute,BookingRoutes,AuthRoutes route;
+  class EventService,BookingService,AuthService,Passwords,Tokens,Domain,Repository,Store,Users,Gateway serviceLayer;
   class BadRequest,NotFound error;
 ```
 
-Build 6 browser pages call only the mock API module, which reads mock data; it does not call the server or SQLite. Builds 3-5 server behavior continues to use SQLite, while API tests may inject an in-memory repository. The client can be your browser on the same computer during development; this does not require a separate Windows Server machine.
+Build 7 browser pages use `fetch` to call the HTTP API. The API validates signed tokens, checks current account status and role, and uses SQLite for account and ticketing data. API tests may inject an in-memory repository. The client can be your browser on the same computer during development; this does not require a separate Windows Server machine.
 
 ## Data model
 
@@ -87,7 +91,10 @@ erDiagram
 
   USER {
     string id
+    string email
     string role
+    string status
+    boolean isAdmin
   }
   EVENT {
     string id

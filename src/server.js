@@ -4,16 +4,23 @@ import { getConfig } from "./config.js";
 import { defaultDatabasePath } from "./db/connection.js";
 import { createSqliteRepository } from "./repositories/sqlite.js";
 
-export function startServer({
-  port = getConfig().port,
-  publicDir,
-  paymentGateway,
-  repository = createSqliteRepository({ filename: defaultDatabasePath }),
-} = {}) {
-  const application = createApplication({ publicDir, paymentGateway, repository });
+export function startServer(options = {}) {
+  const config = getConfig({
+    ...process.env,
+    ...(options.port === undefined ? {} : { PORT: String(options.port) }),
+    ...(options.tokenSecret === undefined ? {} : { TOKEN_SECRET: options.tokenSecret }),
+  });
+  const repository = options.repository
+    ?? createSqliteRepository({ filename: defaultDatabasePath });
+  const application = createApplication({
+    tokenSecret: config.tokenSecret,
+    publicDir: options.publicDir,
+    paymentGateway: options.paymentGateway,
+    repository,
+  });
   application.server.once("close", () => repository.close?.());
-  application.server.listen(port, () => {
-    console.log(`Event Ticketing server listening on http://localhost:${port}`);
+  application.server.listen(config.port, () => {
+    console.log(`Event Ticketing server listening on http://localhost:${config.port}`);
   });
   return application.server;
 }

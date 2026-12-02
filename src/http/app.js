@@ -28,6 +28,9 @@ function statusForError(error) {
   if (error.statusCode) return error.statusCode;
   if (error.code === "VALIDATION" || error.code === "BAD_JSON") return 400;
   if (error.code === "BAD_REQUEST" || error instanceof URIError) return 400;
+  if (error.code === "UNAUTHENTICATED") return 401;
+  if (error.code === "INVALID_CREDENTIALS") return 401;
+  if (error.code === "EMAIL_TAKEN") return 409;
   if (error.code === "NOT_FOUND") return 404;
   if (error.code === "FORBIDDEN") return 403;
   if (error.code === "PAYLOAD_TOO_LARGE") return 413;

@@ -7,5 +7,10 @@ export function getConfig(environment = process.env) {
     throw new Error("PORT must be a whole number from 1 to 65535");
   }
 
-  return { port };
+  const tokenSecret = environment.TOKEN_SECRET;
+  if (typeof tokenSecret !== "string" || Buffer.byteLength(tokenSecret) < 32) {
+    throw new Error("TOKEN_SECRET must be set to a random value of at least 32 bytes");
+  }
+
+  return { port, tokenSecret };
 }

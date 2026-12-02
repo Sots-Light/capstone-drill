@@ -8,11 +8,13 @@ import { createEventService } from "../src/services/eventService.js";
 import { createSqliteRepository } from "../src/repositories/sqlite.js";
 
 describe("SQLite last-seat booking concurrency", () => {
+  const tokenSecret = "build-7-oversell-test-secret-32-bytes-min";
   let temporaryDirectory;
   let repository;
   let server;
   let baseUrl;
   let tierId;
+  let attendeeTokens;
 
   beforeEach(async () => {
     temporaryDirectory = await mkdtemp(path.join(tmpdir(), "capstone-oversell-test-"));
@@ -34,7 +36,16 @@ describe("SQLite last-seat booking concurrency", () => {
     tierId = tier.id;
     await eventService.publishEvent("organizer-1", event.id);
 
-    ({ server } = createApplication({ repository }));
+    const application = createApplication({ repository, tokenSecret });
+    attendeeTokens = [];
+    for (let index = 0; index < 50; index += 1) {
+      attendeeTokens.push(await application.authService.signUp({
+        email: `attendee-${index + 1}@example.test`,
+        password: "test-password",
+        role: "attendee",
+      }));
+    }
+    ({ server } = application);
     await new Promise((resolve, reject) => {
       server.once("error", reject);
       server.listen(0, "127.0.0.1", resolve);
@@ -60,7 +71,7 @@ describe("SQLite last-seat booking concurrency", () => {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          "x-user-id": `attendee-${index + 1}`,
+          authorization: `Bearer ${attendeeTokens[index].token}`,
         },
         body: JSON.stringify({
           tierId,

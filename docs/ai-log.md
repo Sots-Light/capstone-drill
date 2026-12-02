@@ -56,3 +56,30 @@
 - **What came back:** Added home and event pages, accessible DOM helpers, mock events and a mock API, search/filter/sort UI, named ticket booking, sold-out handling, a checkout countdown, and approved/declined mock payment choices. Booking confirmation shows each ticket ID with its attendee name.
 - **What was wrong (or "nothing"):** JavaScript syntax checks passed and `npm test` passed all 63 tests (10 suites, 0 failures). Browser verification showed the event list, filters, and sold-out states; a two-ticket booking displayed both attendee names and the ₦10,000 total, allowed retry after a declined mock payment, and then showed two distinct ticket IDs with their holders after approval. The frontend mock API is deliberately separate from SQLite and does not send network requests; connecting the real API is planned for Build 7.
 - **Agreed choices:** Collect first and last name for every ticket during booking; show the names with their ticket IDs on the mock confirmation. Prices remain whole kobo internally and are displayed in naira. No real card information is collected.
+
+## Build 7
+
+### Entry 1: Authentication, access control, and connected pages
+- **What I asked:** Follow the teacher's Build 7 requirements, connect the browser pages to the SQLite API, and agree on the access rules before implementation.
+- **What came back:** Added password hashing, signed expiring bearer tokens, attendee sign-up/login, organizer applications and admin approval, admin-created staff, role and event-ownership checks, private booking endpoints, and real API-backed Login, My Tickets, and Organizer pages. Added a compatibility migration for existing user tables and setup/API documentation.
+- **Agreed choices:** Only admins create staff; organizers need admin approval before managing events; attendees can book; an attendee asking for someone else's booking receives `NOT_FOUND`; and browser login uses tab-scoped `sessionStorage` (refresh survives, closing the tab ends the session). Admin is a privileged staff account, not a public sign-up role. Payment is still simulated, with no real card details.
+- **What was wrong (or "nothing"):** The full `npm test` run passed all 67 tests across 11 suites (0 failures). JavaScript syntax checks passed for 48 files, `git diff --check` found no whitespace errors, and the workspace Problems check reported no errors. An isolated browser smoke test covered organizer application and approval, event creation/publication, attendee booking, a declined payment followed by an approved retry, and the My Tickets view with separate ticket IDs.
+- **Learning note:** Role checks belong on the API, not only in the browser. The server verifies the token and checks the user's current role/status and resource ownership before each protected operation; hiding a page or button is not a security boundary.
+
+### Entry 2: Admin dashboard for organizer approval
+- **What I asked:** Add an admin page so the organizer-approval step can be demonstrated in the website rather than through a terminal command.
+- **What came back:** Added an admin-only dashboard that lists pending organizer applications with Approve and Reject actions. Admin accounts see an Admin navigation link and are sent to the dashboard after login. Every list/action still uses the existing API routes, which independently require admin access.
+- **What was wrong (or "nothing"):** All 68 tests passed across 11 suites (0 failures), syntax checks passed for 49 JavaScript files, `git diff --check` found no whitespace errors, and the Problems check reported no errors. In a browser against a temporary in-memory server, an admin signed in, saw one pending application, approved it, and saw the empty-queue message. The temporary server was stopped afterward.
+- **Learning note:** Hiding a link or showing an access-denied message improves the interface, but the API must enforce authorization too. The admin endpoint does that, so a non-admin cannot fetch the application list or approve/reject an organizer by visiting a URL directly.
+
+### Entry 3: End-to-end website test
+- **What I asked:** Continue testing Build 7 in the website without using the saved SQLite database.
+- **What came back:** Using a temporary in-memory server, an approved organizer signed in, created a draft event, added a General tier, and published it. An attendee signed up, opened the published event, booked a named ticket, completed the approved mock payment, and saw the paid booking and ticket ID on My Tickets.
+- **What was wrong (or "nothing"):** The complete browser flow succeeded. The test server was stopped after the test. It used in-memory data only; no saved SQLite data or real payment was involved.
+- **Learning note:** Publishing made the event visible to the attendee's public event list. The attendee's booking and payment were associated with their signed-in account, and the same booking appeared on My Tickets after payment.
+
+### Entry 4: Resetting an existing admin password
+- **What I asked:** The only admin email was already registered, but the password entered on the website did not work.
+- **What came back:** Added `npm run admin:reset-password`, a local setup command that finds an existing admin by email and replaces only its scrypt password hash with the password in `.env`. It refuses to modify ordinary staff, attendee, or unknown accounts, and it does not create duplicate admins or touch events/bookings.
+- **What was wrong (or "nothing"):** Automated tests cover successful password reset, rejection of non-admin and missing accounts, password validation, and sign-in using the new password. The command should be run with the server stopped; after it succeeds, restart the server and log in with the same admin email and replacement password.
+- **Learning note:** Creating an account and resetting its password are different operations. `admin:create` only creates a new account; the reset command deliberately updates the credential for the existing admin while retaining its account identity and privileges.

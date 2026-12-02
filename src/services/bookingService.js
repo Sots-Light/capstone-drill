@@ -41,7 +41,7 @@ function requireAttendees(value) {
 export function createBookingService(repository, paymentGateway) {
   return {
     async createBooking(attendeeId, input) {
-      const userId = requireText(attendeeId, "x-user-id");
+      const userId = requireText(attendeeId, "attendeeId");
       const body = requireObject(input, "Booking");
       const tierId = requireText(body.tierId, "tierId");
       const attendees = requireAttendees(body.tickets);
@@ -91,16 +91,22 @@ export function createBookingService(repository, paymentGateway) {
       return booking;
     },
 
-    async payForBooking(attendeeId, reference) {
-      const userId = requireText(attendeeId, "x-user-id");
+    async payForBooking(attendeeId, reference, paymentToken = "mock-card-approved") {
+      if (!["mock-card-approved", "mock-card-declined"].includes(paymentToken)) {
+        throw new DomainError("VALIDATION", "Payment token is not a supported mock result");
+      }
+      const userId = requireText(attendeeId, "attendeeId");
       const booking = await repository.getBookingByReference(reference);
       if (!booking) throw new DomainError("NOT_FOUND", "Booking not found");
       if (booking.bookedBy !== userId) {
-        throw new DomainError("FORBIDDEN", "Only the attendee who made this booking can pay for it");
+        throw new DomainError("NOT_FOUND", "Booking not found");
       }
       assertTransition(booking.status, "paid");
 
-      const result = await paymentGateway.charge({ amountInKobo: booking.amountInKobo });
+      const result = await paymentGateway.charge({
+        amountInKobo: booking.amountInKobo,
+        paymentToken,
+      });
       if (!result.approved) {
         throw new DomainError("PAYMENT_DECLINED", "Mock payment was declined");
       }
@@ -111,11 +117,11 @@ export function createBookingService(repository, paymentGateway) {
     },
 
     async refundTicket(attendeeId, reference, ticketId) {
-      const userId = requireText(attendeeId, "x-user-id");
+      const userId = requireText(attendeeId, "attendeeId");
       const booking = await repository.getBookingByReference(reference);
       if (!booking) throw new DomainError("NOT_FOUND", "Booking not found");
       if (booking.bookedBy !== userId) {
-        throw new DomainError("FORBIDDEN", "Only the attendee who made this booking can request a refund");
+        throw new DomainError("NOT_FOUND", "Booking not found");
       }
       if (booking.status !== "paid") {
         throw new DomainError("INVALID_TRANSITION", "Only a paid booking can be refunded");
@@ -156,11 +162,11 @@ export function createBookingService(repository, paymentGateway) {
     },
 
     async cancelBooking(attendeeId, reference) {
-      const userId = requireText(attendeeId, "x-user-id");
+      const userId = requireText(attendeeId, "attendeeId");
       const booking = await repository.getBookingByReference(reference);
       if (!booking) throw new DomainError("NOT_FOUND", "Booking not found");
       if (booking.bookedBy !== userId) {
-        throw new DomainError("FORBIDDEN", "Only the attendee who made this booking can cancel it");
+        throw new DomainError("NOT_FOUND", "Booking not found");
       }
       if (booking.status !== "pending") {
         throw new DomainError("INVALID_TRANSITION", "Only an unpaid booking can be cancelled in Build 4");
@@ -175,6 +181,39 @@ export function createBookingService(repository, paymentGateway) {
       transitionBooking(booking, "cancelled");
       for (const ticket of booking.tickets) transitionTicket(ticket, "cancelled");
       return repository.saveBooking(booking);
+    },
+
+    async listBookingsForAttendee(attendeeId) {
+      const userId = requireText(attendeeId, "attendeeId");
+      const bookings = await repository.listBookingsByUser(userId);
+      return Promise.all(bookings.map(async (booking) => {
+        const tier = await repository.getTier(booking.tierId);
+        const event = tier ? await repository.getEvent(tier.eventId) : undefined;
+        return {
+          ...booking,
+          tier: tier ? { id: tier.id, name: tier.name } : null,
+          event: event
+            ? { id: event.id, title: event.title, city: event.city, startsAt: event.startsAt }
+            : null,
+        };
+      }));
+    },
+
+    async getBookingForAttendee(attendeeId, reference) {
+      const userId = requireText(attendeeId, "attendeeId");
+      const booking = await repository.getBookingByReference(reference);
+      if (!booking || booking.bookedBy !== userId) {
+        throw new DomainError("NOT_FOUND", "Booking not found");
+      }
+      const tier = await repository.getTier(booking.tierId);
+      const event = tier ? await repository.getEvent(tier.eventId) : undefined;
+      return {
+        ...booking,
+        tier: tier ? { id: tier.id, name: tier.name } : null,
+        event: event
+          ? { id: event.id, title: event.title, city: event.city, startsAt: event.startsAt }
+          : null,
+      };
     },
   };
 }

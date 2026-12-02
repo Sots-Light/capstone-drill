@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Sign in or create an Event Ticketing account.">
+    <title>Account | TicketDrill</title>
+    <link rel="stylesheet" href="/css/styles.css">
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/">TicketDrill</a>
+      <nav id="account-nav" class="account-nav" aria-label="Account"></nav>
+    </header>
+    <main class="account-page">
+      <section class="account-panel panel" aria-labelledby="login-heading">
+        <p class="eyebrow">Welcome back</p>
+        <h1 id="login-heading">Log in</h1>
+        <form id="login-form" class="stacked-form">
+          <div class="field">
+            <label for="login-email">Email</label>
+            <input id="login-email" name="email" type="email" autocomplete="email" required>
+          </div>
+          <div class="field">
+            <label for="login-password">Password</label>
+            <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+          </div>
+          <button class="button button-primary" type="submit">Log in</button>
+          <p id="login-message" class="form-message" role="status"></p>
+        </form>
+      </section>
+      <section class="account-panel panel" aria-labelledby="signup-heading">
+        <p class="eyebrow">New to TicketDrill?</p>
+        <h2 id="signup-heading">Create an account</h2>
+        <form id="signup-form" class="stacked-form">
+          <div class="field">
+            <label for="signup-email">Email</label>
+            <input id="signup-email" name="email" type="email" autocomplete="email" required>
+          </div>
+          <div class="field">
+            <label for="signup-password">Password (at least 8 characters)</label>
+            <input id="signup-password" name="password" type="password" minlength="8" autocomplete="new-password" required>
+          </div>
+          <div class="field">
+            <label for="signup-role">Account type</label>
+            <select id="signup-role" name="role">
+              <option value="attendee">Attendee</option>
+              <option value="organizer">Organizer (requires admin approval)</option>
+            </select>
+          </div>
+          <p class="fine-print">Staff accounts can only be created by an administrator. Organizer accounts need approval before they can publish events.</p>
+          <button class="button button-primary" type="submit">Create account</button>
+          <p id="signup-message" class="form-message" role="status"></p>
+        </form>
+      </section>
+    </main>
+    <footer class="site-footer">
+      <p>Sign-in tokens last for this browser tab. Closing the tab ends your session.</p>
+    </footer>
+    <script type="module" src="/js/pages/login.js"></script>
+  </body>
+</html>

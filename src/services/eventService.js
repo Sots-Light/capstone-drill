@@ -43,12 +43,35 @@ async function getOwnedEvent(repository, eventId, organizerId) {
 
 export function createEventService(repository) {
   return {
+    async getEvent(eventId) {
+      const event = await repository.getEvent(eventId);
+      if (!event || event.status !== "published") {
+        throw new DomainError("NOT_FOUND", "Event not found");
+      }
+      const tiers = await repository.listTiersForEvent(event.id);
+      return {
+        ...event,
+        tiers: tiers.map((tier) => ({
+          ...tier,
+          seatsLeft: tier.capacity - tier.sold,
+        })),
+      };
+    },
+
+    async listOrganizerEvents(organizerId) {
+      const events = await repository.listEventsByOrganizer(organizerId);
+      return Promise.all(events.map(async (event) => ({
+        ...event,
+        tiers: await repository.listTiersForEvent(event.id),
+      })));
+    },
+
     async createEvent(organizerId, input) {
       const body = requireObject(input, "Event");
       const startsAt = new Date(parseIsoDate(body.startsAt, "startsAt")).toISOString();
       const event = {
         id: newId(),
-        organizerId: requireText(organizerId, "x-user-id"),
+        organizerId: requireText(organizerId, "organizerId"),
         title: requireText(body.title, "Title"),
         city: requireText(body.city, "City"),
         venue: optionalText(body.venue, "Venue"),
@@ -60,7 +83,7 @@ export function createEventService(repository) {
     },
 
     async addTier(organizerId, eventId, input) {
-      const event = await getOwnedEvent(repository, eventId, requireText(organizerId, "x-user-id"));
+      const event = await getOwnedEvent(repository, eventId, requireText(organizerId, "organizerId"));
       if (event.status !== "draft") {
         throw new DomainError("INVALID_STATE", "Ticket tiers can only be added to draft events");
       }
@@ -81,7 +104,7 @@ export function createEventService(repository) {
     },
 
     async publishEvent(organizerId, eventId) {
-      const event = await getOwnedEvent(repository, eventId, requireText(organizerId, "x-user-id"));
+      const event = await getOwnedEvent(repository, eventId, requireText(organizerId, "organizerId"));
       if (event.status !== "draft") {
         throw new DomainError("INVALID_STATE", "Only a draft event can be published");
       }
@@ -94,7 +117,7 @@ export function createEventService(repository) {
     },
 
     async unpublishEvent(organizerId, eventId) {
-      const event = await getOwnedEvent(repository, eventId, requireText(organizerId, "x-user-id"));
+      const event = await getOwnedEvent(repository, eventId, requireText(organizerId, "organizerId"));
       if (event.status !== "published") {
         throw new DomainError("INVALID_STATE", "Only a published event can be unpublished");
       }

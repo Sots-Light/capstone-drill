@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Create and publish events as an approved organizer.">
+    <title>Organizer dashboard | TicketDrill</title>
+    <link rel="stylesheet" href="/css/styles.css">
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/">TicketDrill</a>
+      <nav id="account-nav" class="account-nav" aria-label="Account"></nav>
+    </header>
+    <main class="account-page organizer-page">
+      <section>
+        <p class="eyebrow">Manage your events</p>
+        <h1>Organizer dashboard</h1>
+        <p id="organizer-status" class="status" role="status">Checking your account…</p>
+      </section>
+      <section id="create-event-section" class="panel form-panel" aria-labelledby="create-event-heading" hidden>
+        <h2 id="create-event-heading">Create an event</h2>
+        <form id="create-event-form" class="form-grid">
+          <div class="field">
+            <label for="event-title">Event title</label>
+            <input id="event-title" name="title" required maxlength="120">
+          </div>
+          <div class="field">
+            <label for="event-city">City</label>
+            <input id="event-city" name="city" required maxlength="100">
+          </div>
+          <div class="field">
+            <label for="event-venue">Venue</label>
+            <input id="event-venue" name="venue" maxlength="160">
+          </div>
+          <div class="field">
+            <label for="event-starts">Date and time</label>
+            <input id="event-starts" name="startsAt" type="datetime-local" required>
+          </div>
+          <button class="button button-primary" type="submit">Save draft event</button>
+          <p id="create-event-message" class="form-message" role="alert"></p>
+        </form>
+      </section>
+      <section id="organizer-events-section" aria-labelledby="your-events-heading" hidden>
+        <div class="section-heading">
+          <h2 id="your-events-heading">Your events</h2>
+          <p id="events-status" class="status" role="status"></p>
+        </div>
+        <ul id="organizer-events" class="booking-list"></ul>
+      </section>
+    </main>
+    <footer class="site-footer">
+      <p>Organizers can only change events they created. All permissions are checked by the server.</p>
+    </footer>
+    <script type="module" src="/js/pages/organizer.js"></script>
+  </body>
+</html>
