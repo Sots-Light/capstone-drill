@@ -33,7 +33,13 @@ function eventCriteria(searchParams) {
   return criteria;
 }
 
-export function createApiRouter({ authService, eventService, bookingService, tokenSecret }) {
+export function createApiRouter({
+  authService,
+  eventService,
+  bookingService,
+  waitlistService,
+  tokenSecret,
+}) {
   const router = createRouter();
   const guards = createGuards({ authService, tokenSecret });
 
@@ -113,6 +119,11 @@ export function createApiRouter({ authService, eventService, bookingService, tok
     };
   });
 
+  router.add("GET", "/api/bookings/:reference/cancellation-quote", async ({ request, params }) => {
+    const user = await guards.requireRole("attendee")(request);
+    return { body: await bookingService.getCancellationQuote(user.id, params.reference) };
+  });
+
   router.add("POST", "/api/bookings/:reference/pay", async ({ request, params }) => {
     const user = await guards.requireRole("attendee")(request);
     const paymentToken = request.body?.paymentToken ?? "mock-card-approved";
@@ -136,6 +147,24 @@ export function createApiRouter({ authService, eventService, bookingService, tok
     return {
       body: await bookingService.cancelBooking(user.id, params.reference),
     };
+  });
+
+  router.add("POST", "/api/waitlist", async ({ request }) => {
+    const user = await guards.requireRole("attendee")(request);
+    return {
+      statusCode: 201,
+      body: await waitlistService.join(user.id, request.body),
+    };
+  });
+
+  router.add("GET", "/api/waitlist/offers", async ({ request }) => {
+    const user = await guards.requireRole("attendee")(request);
+    return { body: await waitlistService.listOffers(user.id) };
+  });
+
+  router.add("POST", "/api/waitlist/:id/accept", async ({ request, params }) => {
+    const user = await guards.requireRole("attendee")(request);
+    return { body: await waitlistService.accept(user.id, params.id) };
   });
 
   router.add("GET", "/api/admin/organizers", async ({ request }) => {

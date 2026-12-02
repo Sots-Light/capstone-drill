@@ -1,4 +1,4 @@
-# Build 7 API examples
+# Build 7-8 API examples
 
 These examples use signed bearer tokens. The old `x-user-id` header examples from Builds 4-6 are no longer valid for protected routes.
 
@@ -127,3 +127,41 @@ curl -i -X POST "http://localhost:3000/api/bookings/${BOOKING_REFERENCE}/pay" \
 ```
 
 `GET /api/bookings` lists only the signed-in attendee's own bookings. Asking for another attendee's booking returns `NOT_FOUND`. Access tokens expire after one hour; the website keeps a token in the current browser tab's session storage and removes it when that tab closes.
+
+## 6. Build 8 cancellation and waitlist flows
+
+New pending bookings include an `expiresAt` timestamp and hold the seats for 15 minutes. My Tickets lets the attendee pay or cancel while the hold is active. Before cancelling, request the quote:
+
+```bash
+curl -s "http://localhost:3000/api/bookings/${BOOKING_REFERENCE}/cancellation-quote" \
+  -H "Authorization: ******"
+```
+
+The quote uses the agreed 7-day / 2-day policy and returns a whole-kobo refund amount and percentage. A paid booking can then be cancelled:
+
+```bash
+curl -i -X POST "http://localhost:3000/api/bookings/${BOOKING_REFERENCE}/cancel" \
+  -H "Authorization: ******"
+```
+
+When a tier is sold out, join its waitlist with the attendee's ticket-holder name:
+
+```bash
+curl -i -X POST http://localhost:3000/api/waitlist \
+  -H "Authorization: ******" \
+  -H "Content-Type: application/json" \
+  -d "{\"tierId\":\"${TIER_ID}\",\"firstName\":\"Ada\",\"lastName\":\"Obi\"}"
+```
+
+Check active offers and accept one within 10 minutes:
+
+```bash
+curl -s http://localhost:3000/api/waitlist/offers \
+  -H "Authorization: ******"
+
+WAITLIST_ENTRY_ID="paste-entry-id-here"
+curl -i -X POST "http://localhost:3000/api/waitlist/${WAITLIST_ENTRY_ID}/accept" \
+  -H "Authorization: ******"
+```
+
+Acceptance creates a pending booking for the held seat; pay for it from My Tickets within 15 minutes. Maintenance expires unpaid holds and offers every 30 seconds and runs once when the server starts.

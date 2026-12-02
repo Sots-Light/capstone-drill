@@ -41,6 +41,26 @@ export async function listBookings() {
   return request("/api/bookings");
 }
 
+export function getCancellationQuote(reference) {
+  return request(`/api/bookings/${encodeURIComponent(reference)}/cancellation-quote`);
+}
+
+export function cancelBooking(reference) {
+  return request(`/api/bookings/${encodeURIComponent(reference)}/cancel`, { method: "POST" });
+}
+
+export function joinWaitlist(input) {
+  return request("/api/waitlist", { method: "POST", body: input });
+}
+
+export function listWaitlistOffers() {
+  return request("/api/waitlist/offers");
+}
+
+export function acceptWaitlistOffer(entryId) {
+  return request(`/api/waitlist/${encodeURIComponent(entryId)}/accept`, { method: "POST" });
+}
+
 export async function listOrganizerEvents() {
   return request("/api/organizer/events");
 }

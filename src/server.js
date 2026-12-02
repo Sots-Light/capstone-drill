@@ -17,8 +17,17 @@ export function startServer(options = {}) {
     publicDir: options.publicDir,
     paymentGateway: options.paymentGateway,
     repository,
+    clock: options.clock,
   });
-  application.server.once("close", () => repository.close?.());
+  const maintenanceTimer = setInterval(() => {
+    application.maintenanceService.run().catch((error) => console.error("Build 8 maintenance failed", error));
+  }, 30_000);
+  maintenanceTimer.unref();
+  application.maintenanceService.run().catch((error) => console.error("Build 8 maintenance failed", error));
+  application.server.once("close", () => {
+    clearInterval(maintenanceTimer);
+    repository.close?.();
+  });
   application.server.listen(config.port, () => {
     console.log(`Event Ticketing server listening on http://localhost:${config.port}`);
   });

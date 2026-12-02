@@ -8,6 +8,9 @@ import { createSqliteRepository } from "../src/repositories/sqlite.js";
 import { createEventService } from "../src/services/eventService.js";
 import { createBookingService } from "../src/services/bookingService.js";
 import { createMockPaymentGateway } from "../src/lib/mockPaymentGateway.js";
+import { createClock } from "../src/lib/clock.js";
+import { createWaitlistService } from "../src/services/waitlistService.js";
+import { createMaintenanceService } from "../src/services/maintenanceService.js";
 
 describe("SQLite repository", () => {
   let temporaryDirectory;
@@ -137,5 +140,131 @@ describe("SQLite repository", () => {
     };
     await repository.createUser(newUser);
     assert.equal((await repository.getUserByEmail("attendee@example.test")).id, "new-attendee");
+  });
+
+  it("adds lifecycle columns and indexes to an existing Build 5 booking database", async () => {
+    temporaryDirectory = await mkdtemp(path.join(tmpdir(), "capstone-sqlite-booking-migration-"));
+    const filename = path.join(temporaryDirectory, "legacy.sqlite");
+    const legacyDatabase = new DatabaseSync(filename);
+    legacyDatabase.exec(`
+      CREATE TABLE users (id TEXT PRIMARY KEY, created_at TEXT NOT NULL);
+      CREATE TABLE events (
+        id TEXT PRIMARY KEY, organizer_id TEXT NOT NULL, title TEXT NOT NULL,
+        city TEXT NOT NULL, venue TEXT NOT NULL, starts_at TEXT NOT NULL, status TEXT NOT NULL
+      );
+      CREATE TABLE ticket_tiers (
+        id TEXT PRIMARY KEY, event_id TEXT NOT NULL, name TEXT NOT NULL,
+        price_in_kobo INTEGER NOT NULL, capacity INTEGER NOT NULL, sold INTEGER NOT NULL
+      );
+      CREATE TABLE bookings (
+        id TEXT PRIMARY KEY, reference TEXT NOT NULL UNIQUE, booked_by TEXT NOT NULL,
+        tier_id TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL,
+        paid_at TEXT, amount_in_kobo INTEGER NOT NULL, refunded_amount_in_kobo INTEGER NOT NULL
+      );
+      CREATE TABLE tickets (
+        id TEXT PRIMARY KEY, booking_id TEXT NOT NULL, first_name TEXT NOT NULL,
+        last_name TEXT NOT NULL, holder_name TEXT NOT NULL, price_in_kobo INTEGER NOT NULL,
+        status TEXT NOT NULL, issued_at TEXT NOT NULL, used_at TEXT, refunded_at TEXT
+      );
+      INSERT INTO users VALUES ('organizer-1', '2026-01-01T00:00:00.000Z');
+      INSERT INTO users VALUES ('attendee-1', '2026-01-01T00:00:00.000Z');
+      INSERT INTO events VALUES
+        ('event-1', 'organizer-1', 'Legacy event', 'Lagos', 'Hall', '2030-01-01T00:00:00.000Z', 'published');
+      INSERT INTO ticket_tiers VALUES ('tier-1', 'event-1', 'General', 500000, 1, 1);
+      INSERT INTO bookings VALUES
+        ('booking-1', 'ABCD-1234', 'attendee-1', 'tier-1', 'pending',
+         '2026-01-01T00:00:00.000Z', NULL, 500000, 0);
+      INSERT INTO tickets VALUES
+        ('ticket-1', 'booking-1', 'Ada', 'Obi', 'Ada Obi', 500000,
+         'valid', '2026-01-01T00:00:00.000Z', NULL, NULL);
+    `);
+    legacyDatabase.close();
+
+    repository = createSqliteRepository({ filename });
+    const booking = await repository.getBookingByReference("ABCD-1234");
+    assert.equal(booking.tickets[0].id, "ticket-1");
+    assert.equal(booking.expiresAt, undefined);
+    assert.deepEqual(
+      await repository.claimBookingPayment(
+        booking.reference,
+        booking.bookedBy,
+        "claim-1",
+        "2026-01-01T00:16:00.000Z",
+      ),
+      { result: "expired" },
+    );
+    assert.equal((await repository.getTier("tier-1")).sold, 1);
+  });
+
+  it("persists waitlist offers and transfers an expired offer without releasing its seat", async () => {
+    temporaryDirectory = await mkdtemp(path.join(tmpdir(), "capstone-sqlite-waitlist-"));
+    const filename = path.join(temporaryDirectory, "test.sqlite");
+    const currentTime = { value: new Date("2026-01-01T00:00:00.000Z") };
+    const clock = createClock(() => currentTime.value);
+    repository = createSqliteRepository({ filename });
+    const eventService = createEventService(repository);
+    const bookingService = createBookingService(repository, createMockPaymentGateway(), { clock });
+    const waitlistService = createWaitlistService(repository, { clock });
+    const maintenance = createMaintenanceService(bookingService, waitlistService);
+    const event = await eventService.createEvent("organizer-1", {
+      title: "Waitlist persistence",
+      city: "Lagos",
+      startsAt: "2030-01-01T16:00:00.000Z",
+    });
+    const tier = await eventService.addTier("organizer-1", event.id, {
+      name: "General",
+      priceInKobo: 500_000,
+      capacity: 1,
+    });
+    await eventService.publishEvent("organizer-1", event.id);
+    for (const id of ["attendee-2", "attendee-3"]) {
+      await repository.createUser({
+        id,
+        email: `${id}@example.test`,
+        passwordHash: "test-hash",
+        role: "attendee",
+        status: "active",
+        isAdmin: false,
+        createdAt: currentTime.value.toISOString(),
+      });
+    }
+
+    const booking = await bookingService.createBooking("attendee-1", {
+      tierId: tier.id,
+      tickets: [{ firstName: "Ada", lastName: "Obi" }],
+    });
+    await waitlistService.join("attendee-2", {
+      tierId: tier.id,
+      firstName: "First",
+      lastName: "Waiter",
+    });
+    await waitlistService.join("attendee-3", {
+      tierId: tier.id,
+      firstName: "Next",
+      lastName: "Waiter",
+    });
+    currentTime.value = new Date(booking.expiresAt);
+    await maintenance.run();
+    assert.equal((await waitlistService.listOffers("attendee-2")).length, 1);
+    assert.equal((await repository.getTier(tier.id)).sold, 1);
+
+    repository.close();
+    repository = createSqliteRepository({ filename });
+    const reopenedWaitlist = createWaitlistService(repository, { clock });
+    const reopenedMaintenance = createMaintenanceService(
+      createBookingService(repository, createMockPaymentGateway(), { clock }),
+      reopenedWaitlist,
+    );
+    assert.equal((await reopenedWaitlist.listOffers("attendee-2")).length, 1);
+    currentTime.value = new Date(currentTime.value.getTime() + 10 * 60 * 1000);
+    await reopenedMaintenance.run();
+    assert.equal((await reopenedWaitlist.listOffers("attendee-2")).length, 0);
+    const [nextOffer] = await reopenedWaitlist.listOffers("attendee-3");
+    assert.equal(nextOffer.firstName, "Next");
+    assert.equal((await repository.getTier(tier.id)).sold, 1);
+    const acceptedBooking = await reopenedWaitlist.accept("attendee-3", nextOffer.id);
+    assert.equal(acceptedBooking.status, "pending");
+    assert.equal(acceptedBooking.tickets[0].holderName, "Next Waiter");
+    assert.equal((await repository.getTier(tier.id)).sold, 1);
   });
 });

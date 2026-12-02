@@ -1,6 +1,9 @@
 import { DomainError } from "../domain/errors.js";
 import { newId, newReference } from "../domain/ids.js";
 import { assertTicketTransition, assertTransition, transitionBooking, transitionTicket } from "../domain/bookingStateMachine.js";
+import { calculateRefund } from "../domain/refundPolicy.js";
+import { PENDING_BOOKING_MILLISECONDS, WAITLIST_OFFER_MILLISECONDS } from "../domain/lifecycleTiming.js";
+import { createClock } from "../lib/clock.js";
 
 const MAX_TICKETS_PER_BOOKING = 10;
 
@@ -38,7 +41,10 @@ function requireAttendees(value) {
   });
 }
 
-export function createBookingService(repository, paymentGateway) {
+export function createBookingService(repository, paymentGateway, { clock = createClock() } = {}) {
+  const timestamp = () => clock.now().toISOString();
+  const offerExpiry = (from) => new Date(new Date(from).getTime() + WAITLIST_OFFER_MILLISECONDS).toISOString();
+
   return {
     async createBooking(attendeeId, input) {
       const userId = requireText(attendeeId, "attendeeId");
@@ -64,7 +70,7 @@ export function createBookingService(repository, paymentGateway) {
         reference = newReference();
       } while (await repository.getBookingByReference(reference));
 
-      const createdAt = new Date().toISOString();
+      const createdAt = timestamp();
       const booking = {
         id: newId(),
         reference,
@@ -72,6 +78,7 @@ export function createBookingService(repository, paymentGateway) {
         tierId: tier.id,
         status: "pending",
         createdAt,
+        expiresAt: new Date(clock.now().getTime() + PENDING_BOOKING_MILLISECONDS).toISOString(),
         amountInKobo,
         refundedAmountInKobo: 0,
         tickets: attendees.map(({ firstName, lastName, holderName }) => ({
@@ -96,24 +103,31 @@ export function createBookingService(repository, paymentGateway) {
         throw new DomainError("VALIDATION", "Payment token is not a supported mock result");
       }
       const userId = requireText(attendeeId, "attendeeId");
-      const booking = await repository.getBookingByReference(reference);
-      if (!booking) throw new DomainError("NOT_FOUND", "Booking not found");
-      if (booking.bookedBy !== userId) {
-        throw new DomainError("NOT_FOUND", "Booking not found");
-      }
-      assertTransition(booking.status, "paid");
-
-      const result = await paymentGateway.charge({
-        amountInKobo: booking.amountInKobo,
-        paymentToken,
-      });
-      if (!result.approved) {
-        throw new DomainError("PAYMENT_DECLINED", "Mock payment was declined");
+      const claimId = newId();
+      const claim = await repository.claimBookingPayment(reference, userId, claimId, timestamp());
+      if (claim.result === "not_found") throw new DomainError("NOT_FOUND", "Booking not found");
+      if (claim.result === "expired") throw new DomainError("BOOKING_EXPIRED", "The 15-minute payment window has expired");
+      if (claim.result !== "claimed") {
+        const booking = await repository.getBookingByReference(reference);
+        if (!booking || booking.bookedBy !== userId) throw new DomainError("NOT_FOUND", "Booking not found");
+        assertTransition(booking.status, "paid");
+        throw new DomainError("INVALID_STATE", "A payment or cancellation is already being processed");
       }
 
-      transitionBooking(booking, "paid");
-      booking.paidAt = new Date().toISOString();
-      return repository.saveBooking(booking);
+      try {
+        const booking = await repository.getBookingByReference(reference);
+        const result = await paymentGateway.charge({
+          amountInKobo: booking.amountInKobo,
+          paymentToken,
+        });
+        if (!result.approved) throw new DomainError("PAYMENT_DECLINED", "Mock payment was declined");
+        const paid = await repository.completeBookingPayment(reference, claimId, timestamp());
+        if (!paid) throw new DomainError("INVALID_STATE", "Booking payment could not be completed");
+        return paid;
+      } catch (error) {
+        await repository.releaseBookingPaymentClaim(reference, claimId);
+        throw error;
+      }
     },
 
     async refundTicket(attendeeId, reference, ticketId) {
@@ -140,25 +154,31 @@ export function createBookingService(repository, paymentGateway) {
         throw new DomainError("INVALID_STATE", "Ticket has an invalid refund amount");
       }
 
-      const result = await paymentGateway.refund({
-        amountInKobo: ticket.priceInKobo,
-        bookingReference: booking.reference,
-        ticketId: ticket.id,
-      });
-      if (!result.approved) {
-        throw new DomainError("REFUND_DECLINED", "Mock refund was declined");
+      const claimId = newId();
+      if (!await repository.claimTicketRefund(reference, userId, ticketId, claimId)) {
+        throw new DomainError("INVALID_STATE", "This ticket is already being refunded or cancelled");
       }
-
-      const released = await repository.releaseSeats(tier.id, 1);
-      if (!released) throw new DomainError("INVALID_STATE", "Could not release the refunded ticket seat");
-      transitionTicket(ticket, "refunded");
-      ticket.refundedAt = new Date().toISOString();
-      booking.refundedAmountInKobo = (booking.refundedAmountInKobo ?? 0) + ticket.priceInKobo;
-      if (booking.tickets.every((item) => item.status === "refunded")) {
-        transitionBooking(booking, "refunded");
+      try {
+        const result = await paymentGateway.refund({
+          amountInKobo: ticket.priceInKobo,
+          bookingReference: booking.reference,
+          ticketId: ticket.id,
+        });
+        if (!result.approved) throw new DomainError("REFUND_DECLINED", "Mock refund was declined");
+        const refundedAt = timestamp();
+        const completion = await repository.completeTicketRefund(
+          booking,
+          ticketId,
+          claimId,
+          refundedAt,
+          offerExpiry(refundedAt),
+        );
+        if (!completion.completed) throw new DomainError("INVALID_STATE", "Ticket refund could not be completed");
+        return completion.booking;
+      } catch (error) {
+        await repository.releaseTicketRefundClaim(ticketId, claimId);
+        throw error;
       }
-
-      return repository.saveBooking(booking);
     },
 
     async cancelBooking(attendeeId, reference) {
@@ -168,19 +188,87 @@ export function createBookingService(repository, paymentGateway) {
       if (booking.bookedBy !== userId) {
         throw new DomainError("NOT_FOUND", "Booking not found");
       }
-      if (booking.status !== "pending") {
-        throw new DomainError("INVALID_TRANSITION", "Only an unpaid booking can be cancelled in Build 4");
-      }
-      assertTransition(booking.status, "cancelled");
-      for (const ticket of booking.tickets) assertTicketTransition(ticket.status, "cancelled");
-
       const tier = await repository.getTier(booking.tierId);
       if (!tier) throw new DomainError("NOT_FOUND", "Ticket tier not found");
-      const released = await repository.releaseSeats(tier.id, booking.tickets.length);
-      if (!released) throw new DomainError("INVALID_STATE", "Could not release the cancelled booking seats");
-      transitionBooking(booking, "cancelled");
-      for (const ticket of booking.tickets) transitionTicket(ticket, "cancelled");
-      return repository.saveBooking(booking);
+      const event = await repository.getEvent(tier.eventId);
+      if (!event) throw new DomainError("NOT_FOUND", "Event not found");
+      if (!["pending", "paid"].includes(booking.status)) {
+        throw new DomainError("INVALID_TRANSITION", "Only pending or paid bookings can be cancelled");
+      }
+      const quote = calculateRefund({
+        amountInKobo: booking.tickets
+          .filter((ticket) => ticket.status === "valid")
+          .reduce((total, ticket) => total + ticket.priceInKobo, 0),
+        startsAt: event.startsAt,
+        now: clock.now(),
+      });
+      const refundAmountInKobo = booking.status === "paid" ? quote.amountInKobo : 0;
+      const ticketsToCancel = booking.tickets.filter((ticket) => ticket.status === "valid");
+      for (const ticket of booking.tickets) {
+        if (ticket.status === "valid") {
+          assertTicketTransition(ticket.status, refundAmountInKobo > 0 ? "refunded" : "cancelled");
+        }
+      }
+      const targetStatus = refundAmountInKobo > 0 ? "refunded" : "cancelled";
+      assertTransition(booking.status, targetStatus);
+      const claimId = newId();
+      if (!await repository.claimBookingCancellation(reference, userId, claimId)) {
+        throw new DomainError("INVALID_STATE", "This booking is already being paid, refunded, or cancelled");
+      }
+      try {
+        if (booking.status === "paid" && refundAmountInKobo > 0) {
+          const result = await paymentGateway.refund({
+            amountInKobo: refundAmountInKobo,
+            bookingReference: booking.reference,
+          });
+          if (!result.approved) throw new DomainError("REFUND_DECLINED", "Mock refund was declined");
+        }
+        transitionBooking(booking, targetStatus);
+        booking.refundedAmountInKobo = (booking.refundedAmountInKobo ?? 0) + refundAmountInKobo;
+        for (const ticket of booking.tickets) {
+          if (ticket.status !== "valid") continue;
+          transitionTicket(ticket, targetStatus === "refunded" ? "refunded" : "cancelled");
+          if (targetStatus === "refunded") ticket.refundedAt = timestamp();
+        }
+        const completedAt = timestamp();
+        const completion = await repository.completeBookingCancellation(
+          booking,
+          claimId,
+          ticketsToCancel.length,
+          completedAt,
+          offerExpiry(completedAt),
+        );
+        if (!completion.completed) throw new DomainError("INVALID_STATE", "Booking cancellation could not be completed");
+        return completion.booking;
+      } catch (error) {
+        await repository.releaseBookingCancellationClaim(reference, claimId);
+        throw error;
+      }
+    },
+
+    async getCancellationQuote(attendeeId, reference) {
+      const userId = requireText(attendeeId, "attendeeId");
+      const booking = await repository.getBookingByReference(reference);
+      if (!booking || booking.bookedBy !== userId) throw new DomainError("NOT_FOUND", "Booking not found");
+      if (!["pending", "paid"].includes(booking.status)) {
+        throw new DomainError("INVALID_TRANSITION", "Only pending or paid bookings can be cancelled");
+      }
+      const tier = await repository.getTier(booking.tierId);
+      const event = tier ? await repository.getEvent(tier.eventId) : undefined;
+      if (!event) throw new DomainError("NOT_FOUND", "Event not found");
+      const amountInKobo = booking.tickets
+        .filter((ticket) => ticket.status === "valid")
+        .reduce((total, ticket) => total + ticket.priceInKobo, 0);
+      const quote = calculateRefund({ amountInKobo, startsAt: event.startsAt, now: clock.now() });
+      if (booking.status === "pending") {
+        return { amountInKobo: 0, percentage: 0, currency: "kobo" };
+      }
+      return { ...quote, currency: "kobo" };
+    },
+
+    async expirePendingBookings() {
+      const now = timestamp();
+      return repository.expirePendingBookings(now, offerExpiry(now));
     },
 
     async listBookingsForAttendee(attendeeId) {
