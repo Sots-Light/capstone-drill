@@ -16,6 +16,28 @@ export function openDatabase(filename = defaultDatabasePath) {
   const database = new DatabaseSync(databasePath);
   database.exec("PRAGMA foreign_keys = ON");
   database.exec(readFileSync(schemaPath, "utf8"));
+  const bookingColumns = new Set(
+    database.prepare("PRAGMA table_info(bookings)").all().map((column) => column.name),
+  );
+  for (const [name, definition] of [
+    ["expires_at", "TEXT"],
+    ["payment_claim", "TEXT"],
+    ["cancellation_claim", "TEXT"],
+  ]) {
+    if (!bookingColumns.has(name)) {
+      database.exec(`ALTER TABLE bookings ADD COLUMN ${name} ${definition}`);
+    }
+  }
+  database.exec(`
+    CREATE INDEX IF NOT EXISTS bookings_pending_expiry_idx
+    ON bookings(status, expires_at) WHERE status = 'pending'
+  `);
+  const ticketColumns = new Set(
+    database.prepare("PRAGMA table_info(tickets)").all().map((column) => column.name),
+  );
+  if (!ticketColumns.has("refund_claim")) {
+    database.exec("ALTER TABLE tickets ADD COLUMN refund_claim TEXT");
+  }
   const userColumns = new Set(
     database.prepare("PRAGMA table_info(users)").all().map((column) => column.name),
   );

@@ -2,9 +2,14 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   approveOrganizer,
+  acceptWaitlistOffer,
+  cancelBooking,
   createBooking,
+  getCancellationQuote,
   getEvent,
+  joinWaitlist,
   listEvents,
+  listWaitlistOffers,
   listPendingOrganizers,
   pay,
   rejectOrganizer,
@@ -138,5 +143,26 @@ describe("Build 7 browser API client", () => {
     assert.equal(calls[1].options.method, "POST");
     assert.equal(calls[2].url, "/api/admin/organizers/organizer-two/reject");
     assert.equal(calls[2].options.method, "POST");
+  });
+
+  it("uses protected booking and waitlist endpoints", async () => {
+    responseBody = { amountInKobo: 250000, percentage: 50 };
+    await getCancellationQuote("ABCD-1234");
+    await cancelBooking("ABCD-1234");
+    await joinWaitlist({ tierId: "tier-1", firstName: "Ada", lastName: "Obi" });
+    await listWaitlistOffers();
+    await acceptWaitlistOffer("entry/one");
+
+    assert.equal(calls[0].url, "/api/bookings/ABCD-1234/cancellation-quote");
+    assert.equal(calls[1].url, "/api/bookings/ABCD-1234/cancel");
+    assert.equal(calls[1].options.method, "POST");
+    assert.equal(calls[2].url, "/api/waitlist");
+    assert.deepEqual(JSON.parse(calls[2].options.body), {
+      tierId: "tier-1",
+      firstName: "Ada",
+      lastName: "Obi",
+    });
+    assert.equal(calls[3].url, "/api/waitlist/offers");
+    assert.equal(calls[4].url, "/api/waitlist/entry%2Fone/accept");
   });
 });

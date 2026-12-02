@@ -31,6 +31,7 @@ function statusForError(error) {
   if (error.code === "UNAUTHENTICATED") return 401;
   if (error.code === "INVALID_CREDENTIALS") return 401;
   if (error.code === "EMAIL_TAKEN") return 409;
+  if (["ALREADY_ON_WAITLIST", "BOOKING_EXPIRED", "OFFER_EXPIRED", "NOT_SOLD_OUT", "EVENT_STARTED"].includes(error.code)) return 409;
   if (error.code === "NOT_FOUND") return 404;
   if (error.code === "FORBIDDEN") return 403;
   if (error.code === "PAYLOAD_TOO_LARGE") return 413;

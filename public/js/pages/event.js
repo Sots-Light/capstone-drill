@@ -18,11 +18,11 @@ function signInMessage() {
   if (!signedInUser) {
     const next = encodeURIComponent(location.pathname + location.search);
     return el("div", { class: "sign-in-prompt" }, [
-      el("p", { text: "Sign in with an attendee account to book tickets." }),
+      el("p", { text: "Sign in with an attendee account to book tickets or join a waitlist." }),
       el("a", {
         class: "button button-primary button-link",
         href: `/login.html?next=${next}`,
-        text: "Log in to book",
+        text: "Log in to continue",
       }),
     ]);
   }
@@ -66,7 +66,7 @@ async function showEvent(notice = "") {
         el("h2", { id: "tickets-heading", text: "Choose your tickets" }),
         el("p", { class: "section-note", text: "Add each ticket holder’s name before checkout." }),
       ]),
-      !canBook && event.tiers.some((tier) => tier.seatsLeft > 0) ? signInMessage() : null,
+      !canBook && event.tiers.length > 0 ? signInMessage() : null,
       el("ul", { class: "tier-list" }, event.tiers.map((tier) =>
         tierCard(event, tier, canBook))),
     ]),
@@ -84,6 +84,57 @@ function tierCard(event, tier, canBook) {
   const maximumQuantity = Math.min(10, tier.seatsLeft);
   const quantityId = `quantity-${tier.id}`;
   if (!canBook || soldOut) {
+    if (soldOut && canBook) {
+      const firstName = el("input", { name: "firstName", autocomplete: "given-name", required: true });
+      const lastName = el("input", { name: "lastName", autocomplete: "family-name", required: true });
+      const error = el("p", { class: "error-message", role: "alert", text: "" });
+      const button = el("button", {
+        type: "submit",
+        class: "button button-secondary",
+        text: "Join waitlist",
+      });
+      const form = el("form", { class: "tier-form" }, [
+        el("p", { class: "section-note", text: "Join the queue for one ticket. We’ll offer it to you if a seat opens." }),
+        el("div", { class: "name-fields" }, [
+          el("div", { class: "field" }, [
+            el("label", { for: `waitlist-first-${tier.id}`, text: "First name" }),
+            Object.assign(firstName, { id: `waitlist-first-${tier.id}` }),
+          ]),
+          el("div", { class: "field" }, [
+            el("label", { for: `waitlist-last-${tier.id}`, text: "Last name" }),
+            Object.assign(lastName, { id: `waitlist-last-${tier.id}` }),
+          ]),
+        ]),
+        error,
+        button,
+      ]);
+      form.addEventListener("submit", async (submitEvent) => {
+        submitEvent.preventDefault();
+        button.disabled = true;
+        error.textContent = "";
+        try {
+          await api.joinWaitlist({
+            tierId: tier.id,
+            firstName: firstName.value.trim(),
+            lastName: lastName.value.trim(),
+          });
+          button.textContent = "Joined waitlist";
+        } catch (requestError) {
+          error.textContent = requestError.message;
+          button.disabled = false;
+        }
+      });
+      return el("li", { class: "tier-card tier-soldout" }, [
+        el("div", { class: "tier-summary" }, [
+          el("div", {}, [
+            el("h3", { text: tier.name }),
+            el("p", { class: "tier-price", text: formatMoney(tier.priceInKobo) }),
+          ]),
+          el("span", { class: "badge badge-soldout", text: "Sold out" }),
+        ]),
+        form,
+      ]);
+    }
     return el("li", { class: `tier-card${soldOut ? " tier-soldout" : ""}` }, [
       el("div", { class: "tier-summary" }, [
         el("div", {}, [

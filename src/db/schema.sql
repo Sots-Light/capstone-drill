@@ -34,6 +34,9 @@ CREATE TABLE IF NOT EXISTS bookings (
   tier_id TEXT NOT NULL REFERENCES ticket_tiers(id),
   status TEXT NOT NULL CHECK (status IN ('pending', 'paid', 'cancelled', 'refunded', 'checked_in')),
   created_at TEXT NOT NULL,
+  expires_at TEXT,
+  payment_claim TEXT,
+  cancellation_claim TEXT,
   paid_at TEXT,
   amount_in_kobo INTEGER NOT NULL CHECK (amount_in_kobo > 0),
   refunded_amount_in_kobo INTEGER NOT NULL DEFAULT 0
@@ -50,9 +53,31 @@ CREATE TABLE IF NOT EXISTS tickets (
   status TEXT NOT NULL CHECK (status IN ('valid', 'refunded', 'cancelled', 'checked_in')),
   issued_at TEXT NOT NULL,
   used_at TEXT,
-  refunded_at TEXT
+  refunded_at TEXT,
+  refund_claim TEXT
 );
 
 CREATE INDEX IF NOT EXISTS ticket_tiers_event_id_idx ON ticket_tiers(event_id);
 CREATE INDEX IF NOT EXISTS bookings_tier_id_idx ON bookings(tier_id);
 CREATE INDEX IF NOT EXISTS tickets_booking_id_idx ON tickets(booking_id);
+
+CREATE TABLE IF NOT EXISTS waitlist_entries (
+  id TEXT PRIMARY KEY,
+  tier_id TEXT NOT NULL REFERENCES ticket_tiers(id),
+  user_id TEXT NOT NULL REFERENCES users(id),
+  first_name TEXT NOT NULL CHECK (length(trim(first_name)) > 0),
+  last_name TEXT NOT NULL CHECK (length(trim(last_name)) > 0),
+  status TEXT NOT NULL CHECK (status IN ('waiting', 'offered', 'accepted', 'expired')),
+  created_at TEXT NOT NULL,
+  offer_expires_at TEXT,
+  booking_reference TEXT REFERENCES bookings(reference)
+);
+
+CREATE INDEX IF NOT EXISTS waitlist_tier_status_created_idx
+  ON waitlist_entries(tier_id, status, created_at, id);
+CREATE INDEX IF NOT EXISTS waitlist_user_status_idx
+  ON waitlist_entries(user_id, status);
+CREATE INDEX IF NOT EXISTS waitlist_offer_expiry_idx
+  ON waitlist_entries(status, offer_expires_at) WHERE status = 'offered';
+CREATE UNIQUE INDEX IF NOT EXISTS waitlist_active_user_tier_unique_idx
+  ON waitlist_entries(tier_id, user_id) WHERE status IN ('waiting', 'offered');

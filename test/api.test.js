@@ -519,7 +519,7 @@ describe("Build 4 REST API", () => {
     assert.deepEqual(refundRequests, []);
   });
 
-  it("cancels only the owner's pending booking and releases its seats", async () => {
+  it("cancels the owner's pending booking and refunds eligible paid bookings", async () => {
     const { tier } = await createPublishedEvent({ capacity: 2 });
     const booking = (await createBooking(tier.id, {
       tickets: [
@@ -527,6 +527,17 @@ describe("Build 4 REST API", () => {
         { firstName: "Tunde", lastName: "Bello" },
       ],
     })).body;
+
+    const pendingQuote = await request(
+      `/api/bookings/${booking.reference}/cancellation-quote`,
+      { userId: "attendee-1" },
+    );
+    assert.equal(pendingQuote.status, 200);
+    assert.deepEqual(pendingQuote.body, {
+      amountInKobo: 0,
+      percentage: 0,
+      currency: "kobo",
+    });
 
     const outsider = await request(`/api/bookings/${booking.reference}/cancel`, {
       method: "POST",
@@ -560,7 +571,53 @@ describe("Build 4 REST API", () => {
       method: "POST",
       userId: "attendee-1",
     });
-    assert.equal(cancelPaid.status, 409);
-    assert.equal(cancelPaid.body.error.code, "INVALID_TRANSITION");
+    assert.equal(cancelPaid.status, 200);
+    assert.equal(cancelPaid.body.status, "refunded");
+    assert.equal(cancelPaid.body.refundedAmountInKobo, Math.floor(paidBooking.amountInKobo / 2));
+  });
+
+  it("offers a refunded sold-out seat to the attendee at the head of the waitlist", async () => {
+    const { tier } = await createPublishedEvent({ capacity: 1 });
+    const originalBooking = (await createBooking(tier.id, {
+      tickets: [{ firstName: "Ada", lastName: "Obi" }],
+    })).body;
+    await request(`/api/bookings/${originalBooking.reference}/pay`, {
+      method: "POST",
+      userId: "attendee-1",
+    });
+    const waitingUser = await testAccount("attendee-2");
+    const joined = await request("/api/waitlist", {
+      method: "POST",
+      token: waitingUser.token,
+      body: { tierId: tier.id, firstName: "Tunde", lastName: "Bello" },
+    });
+    assert.equal(joined.status, 201);
+
+    const duplicate = await request("/api/waitlist", {
+      method: "POST",
+      token: waitingUser.token,
+      body: { tierId: tier.id, firstName: "Tunde", lastName: "Bello" },
+    });
+    assert.equal(duplicate.status, 409);
+    assert.equal(duplicate.body.error.code, "ALREADY_ON_WAITLIST");
+
+    const refund = await request(
+      `/api/bookings/${originalBooking.reference}/tickets/${originalBooking.tickets[0].id}/refund`,
+      { method: "POST", userId: "attendee-1" },
+    );
+    assert.equal(refund.status, 200);
+    assert.equal((await request("/api/events")).body[0].seatsLeft, 0);
+
+    const offers = await request("/api/waitlist/offers", { token: waitingUser.token });
+    assert.equal(offers.status, 200);
+    assert.equal(offers.body[0].id, joined.body.id);
+    const accepted = await request(`/api/waitlist/${joined.body.id}/accept`, {
+      method: "POST",
+      token: waitingUser.token,
+    });
+    assert.equal(accepted.status, 200);
+    assert.equal(accepted.body.status, "pending");
+    assert.equal(accepted.body.tickets[0].holderName, "Tunde Bello");
+    assert.equal((await request("/api/events")).body[0].seatsLeft, 0);
   });
 });

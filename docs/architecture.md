@@ -1,4 +1,4 @@
-# Build 3-7 architecture and state diagrams
+# Build 3-8 architecture and state diagrams
 
 ## Application layers
 
@@ -19,6 +19,7 @@ flowchart TD
 Build 3 introduced the router and server skeleton. Build 4 added services and a memory repository for API tests. Build 5 uses the SQLite repository for the running server so data survives restarts.
 
 Build 6 introduced the browser interface and a mock API. Build 7 replaces that mock API with same-origin HTTP requests, adds signed bearer-token authentication, and persists accounts and app data in SQLite.
+Build 8 adds an injected clock, cancellation refund policy, waitlist service, and scheduled cleanup for timed bookings and offers.
 
 ## HTTP request and data flow
 
@@ -29,7 +30,7 @@ flowchart LR
   Node --> App["HTTP app<br/>src/http/app.js"]
   App --> Router{"Router<br/>method + path"}
 
-  Browser["Build 7 pages<br/>public/*.html + JS"] -->|"fetch + bearer token"| Node
+  Browser["Build 7-8 pages<br/>public/*.html + JS"] -->|"fetch + bearer token"| Node
 
   Router -->|"GET /health"| Health["Health route"]
   Health -->|"200 JSON<br/>{ status: ok }"| App
@@ -41,12 +42,16 @@ flowchart LR
 
   Router -->|"POST /api/events<br/>tiers, publish, unpublish"| EventRoutes["Event API routes"]
   Router -->|"GET /api/events"| SearchRoute["Event search route"]
-  Router -->|"POST /api/bookings<br/>pay, refund ticket, cancel"| BookingRoutes["Booking API routes"]
+  Router -->|"POST /api/bookings<br/>pay, refund, cancel"| BookingRoutes["Booking API routes"]
+  Router -->|"waitlist join, offers, accept"| WaitlistRoutes["Waitlist API routes"]
   Router -->|"signup, login, admin actions"| AuthRoutes["Authentication and admin routes"]
   Router -->|"unknown /api path"| NotFound["JSON 404<br/>NOT_FOUND"]
   EventRoutes --> EventService["Event service"]
   SearchRoute --> EventService
   BookingRoutes --> BookingService["Booking service"]
+  WaitlistRoutes --> WaitlistService["Waitlist service"]
+  Maintenance["30-second maintenance job"] --> BookingService
+  Maintenance --> WaitlistService
   AuthRoutes --> AuthService["Authentication service"]
   AuthService --> Passwords["scrypt password hashes"]
   AuthService --> Tokens["Signed, expiring HS256 tokens"]
@@ -54,9 +59,11 @@ flowchart LR
   BookingService -->|"validate booking transitions"| Domain
   EventService --> Repository["Async memory repository"]
   BookingService --> Repository
+  WaitlistService --> Repository
   Repository --> Store[("SQLite events,<br/>tiers, bookings and tickets")]
   Repository --> Users[("SQLite accounts<br/>email, hash and role")]
   BookingService -->|"charge or refund amount in kobo"| Gateway["Mock payment gateway<br/>simulated only; no card data"]
+  BookingService --> RefundPolicy["7-day / 2-day refund policy"]
   Gateway -->|"approved or declined"| BookingService
   BookingService -->|"JSON booking response"| App
   EventService -->|"JSON event response"| App
@@ -72,8 +79,8 @@ flowchart LR
   classDef error fill:#f8cecc,stroke:#b85450,color:#000;
   class Client client;
   class Node,App server;
-  class Router,Health,Static,Public,EventRoutes,SearchRoute,BookingRoutes,AuthRoutes route;
-  class EventService,BookingService,AuthService,Passwords,Tokens,Domain,Repository,Store,Users,Gateway serviceLayer;
+  class Router,Health,Static,Public,EventRoutes,SearchRoute,BookingRoutes,WaitlistRoutes,AuthRoutes route;
+  class EventService,BookingService,WaitlistService,Maintenance,RefundPolicy,AuthService,Passwords,Tokens,Domain,Repository,Store,Users,Gateway serviceLayer;
   class BadRequest,NotFound error;
 ```
 
@@ -85,8 +92,10 @@ Build 7 browser pages use `fetch` to call the HTTP API. The API validates signed
 erDiagram
   USER ||--o{ EVENT : organizes
   USER ||--o{ BOOKING : makes
+  USER ||--o{ WAITLIST_ENTRY : joins
   EVENT ||--|{ TICKET_TIER : offers
   TICKET_TIER ||--o{ BOOKING : receives
+  TICKET_TIER ||--o{ WAITLIST_ENTRY : queues
   BOOKING ||--|{ TICKET : contains
 
   USER {
@@ -136,6 +145,16 @@ erDiagram
     string usedAt
     string refundedAt
   }
+  WAITLIST_ENTRY {
+    string id
+    string tierId
+    string userId
+    string firstName
+    string lastName
+    string status
+    string createdAt
+    string offerExpiresAt
+  }
 ```
 
 Each booking contains separately identified tickets. SQLite persists user IDs and ticket records, including individual refund status. Authentication and full user profiles arrive in Build 7.
@@ -163,6 +182,8 @@ stateDiagram-v2
 - Booking moves are `pending -> paid|cancelled` and `paid -> checked_in|refunded|cancelled`. `cancelled`, `refunded`, and `checked_in` are final booking states.
 - A ticket moves from `valid` to `refunded`, `cancelled`, or `checked_in`; those ticket states are final.
 - Returning one ticket changes only that ticket to `refunded`; the other tickets remain `valid`, and the booking remains `paid` until a full-booking transition occurs.
+- Build 8 adds paid-booking cancellation refunds at the selected 7-day / 2-day boundaries. A cancelled seat is handed to the next waitlist entry when possible.
+- Build 8 pending bookings expire after 15 minutes; waitlist offers expire after 10 minutes. SQLite compare-and-set claims and transactions protect payments, refunds, cancellations, and seat transfers from duplicate processing.
 - A booking is `checked_in` only after every ticket that has not been refunded is checked in. A scan of one ticket is a ticket-level change, not an immediate booking-level change.
 - Builds 3–5 validate these moves. Build 4 pays for the booking total in kobo and supports simulated partial ticket refunds; Build 5 persists these records and reserves capacity with a conditional atomic database update. Actual payment refunds and ticket scanning are later-build behavior.
 
