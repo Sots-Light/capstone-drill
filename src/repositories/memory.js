@@ -3,8 +3,36 @@ export function createMemoryRepository() {
   const tiers = new Map();
   const bookings = new Map();
   const bookingsByReference = new Map();
+  const users = new Map();
 
   return {
+    async createUser(user) {
+      if ([...users.values()].some((saved) => saved.email === user.email)) {
+        const error = new Error("An account with this email already exists");
+        error.code = "EMAIL_TAKEN";
+        throw error;
+      }
+      users.set(user.id, user);
+      return user;
+    },
+
+    async saveUser(user) {
+      users.set(user.id, user);
+      return user;
+    },
+
+    async getUserById(userId) {
+      return users.get(userId);
+    },
+
+    async getUserByEmail(email) {
+      return [...users.values()].find((user) => user.email === email);
+    },
+
+    async listUsersByRoleAndStatus(role, status) {
+      return [...users.values()].filter((user) => user.role === role && user.status === status);
+    },
+
     async saveEvent(event) {
       events.set(event.id, event);
       return event;
@@ -39,6 +67,14 @@ export function createMemoryRepository() {
 
     async getBookingByReference(reference) {
       return bookingsByReference.get(reference);
+    },
+
+    async listBookingsByUser(userId) {
+      return [...bookings.values()].filter((booking) => booking.bookedBy === userId);
+    },
+
+    async listEventsByOrganizer(organizerId) {
+      return [...events.values()].filter((event) => event.organizerId === organizerId);
     },
 
     async saveBookingWithSeatReservation(booking, quantity) {

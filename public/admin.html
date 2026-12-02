@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Review organizer applications as a TicketDrill administrator.">
+    <title>Admin dashboard | TicketDrill</title>
+    <link rel="stylesheet" href="/css/styles.css">
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/">TicketDrill</a>
+      <nav id="account-nav" class="account-nav" aria-label="Account"></nav>
+    </header>
+    <main class="account-page">
+      <section aria-labelledby="admin-heading">
+        <p class="eyebrow">Manage access</p>
+        <h1 id="admin-heading">Admin dashboard</h1>
+        <p id="admin-status" class="status" role="status">Checking your account…</p>
+      </section>
+      <section id="admin-organizers-section" aria-labelledby="pending-organizers-heading" hidden>
+        <div class="section-heading">
+          <h2 id="pending-organizers-heading">Organizer applications</h2>
+          <p id="pending-organizers-status" class="status" role="status"></p>
+        </div>
+        <ul id="pending-organizers" class="booking-list"></ul>
+      </section>
+    </main>
+    <footer class="site-footer">
+      <p>Only an admin account can review applications. The server checks admin access for every action.</p>
+    </footer>
+    <script type="module" src="/js/pages/admin.js"></script>
+  </body>
+</html>

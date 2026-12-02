@@ -4,8 +4,12 @@ import { createApplication } from "../src/application.js";
 import { createMockPaymentGateway } from "../src/lib/mockPaymentGateway.js";
 
 describe("Build 4 REST API", () => {
+  const tokenSecret = "build-7-test-token-secret-32-bytes-minimum";
   let server;
   let baseUrl;
+  let application;
+  let adminToken;
+  let testUsers;
   let declinePayment;
   let chargedAmounts;
   let refundRequests;
@@ -14,6 +18,7 @@ describe("Build 4 REST API", () => {
     declinePayment = false;
     chargedAmounts = [];
     refundRequests = [];
+    testUsers = new Map();
     const mockGateway = createMockPaymentGateway({
       shouldDecline: ({ amountInKobo }) => {
         chargedAmounts.push(amountInKobo);
@@ -27,12 +32,19 @@ describe("Build 4 REST API", () => {
         return mockGateway.refund(details);
       },
     };
-    ({ server } = createApplication({ paymentGateway }));
+    application = createApplication({ paymentGateway, tokenSecret });
+    await application.authService.createInitialAdmin("admin@example.test", "admin-password");
+    ({ server } = application);
     await new Promise((resolve, reject) => {
       server.once("error", reject);
       server.listen(0, "127.0.0.1", resolve);
     });
     baseUrl = `http://127.0.0.1:${server.address().port}`;
+    const adminLogin = await rawRequest("/api/auth/login", {
+      method: "POST",
+      body: { email: "admin@example.test", password: "admin-password" },
+    });
+    adminToken = adminLogin.body.token;
   });
 
   afterEach(async () => {
@@ -43,9 +55,9 @@ describe("Build 4 REST API", () => {
     }
   });
 
-  async function request(path, { method = "GET", userId, body, rawBody } = {}) {
+  async function rawRequest(path, { method = "GET", token, body, rawBody } = {}) {
     const headers = {};
-    if (userId !== undefined) headers["x-user-id"] = userId;
+    if (token) headers.authorization = `Bearer ${token}`;
     if (body !== undefined || rawBody !== undefined) headers["content-type"] = "application/json";
     const response = await fetch(`${baseUrl}${path}`, {
       method,
@@ -57,6 +69,34 @@ describe("Build 4 REST API", () => {
       status: response.status,
       body: text ? JSON.parse(text) : undefined,
     };
+  }
+
+  async function testAccount(userId) {
+    if (testUsers.has(userId)) return testUsers.get(userId);
+    const role = userId.startsWith("organizer") ? "organizer" : "attendee";
+    const session = await rawRequest("/api/auth/signup", {
+      method: "POST",
+      body: {
+        email: `${userId}@example.test`,
+        password: "test-password",
+        role,
+      },
+    });
+    assert.equal(session.status, 201);
+    if (role === "organizer") {
+      const approval = await rawRequest(`/api/admin/organizers/${session.body.user.id}/approve`, {
+        method: "POST",
+        token: adminToken,
+      });
+      assert.equal(approval.status, 200);
+    }
+    testUsers.set(userId, session.body);
+    return session.body;
+  }
+
+  async function request(path, { method = "GET", userId, token, body, rawBody } = {}) {
+    const userToken = token ?? (userId === undefined ? undefined : (await testAccount(userId)).token);
+    return rawRequest(path, { method, token: userToken, body, rawBody });
   }
 
   async function createEvent({
@@ -105,20 +145,19 @@ describe("Build 4 REST API", () => {
     });
   }
 
-  it("creates draft events and requires an x-user-id", async () => {
+  it("creates draft events and requires a valid bearer token", async () => {
     const missingUser = await request("/api/events", {
       method: "POST",
       body: { title: "Meetup", city: "Lagos", startsAt: "2026-12-05" },
     });
-    assert.equal(missingUser.status, 400);
-    assert.deepEqual(missingUser.body, {
-      error: { code: "VALIDATION", message: "The x-user-id header is required" },
-    });
+    assert.equal(missingUser.status, 401);
+    assert.equal(missingUser.body.error.code, "UNAUTHENTICATED");
 
+    const organizer = await testAccount("organizer-1");
     const response = await createEvent();
     assert.equal(response.status, 201);
     assert.ok(response.body.id);
-    assert.equal(response.body.organizerId, "organizer-1");
+    assert.equal(response.body.organizerId, organizer.user.id);
     assert.equal(response.body.status, "draft");
     assert.deepEqual(response.body.tierIds, []);
   });
@@ -378,8 +417,8 @@ describe("Build 4 REST API", () => {
       method: "POST",
       userId: "attendee-2",
     });
-    assert.equal(outsider.status, 403);
-    assert.equal(outsider.body.error.code, "FORBIDDEN");
+    assert.equal(outsider.status, 404);
+    assert.equal(outsider.body.error.code, "NOT_FOUND");
     assert.deepEqual(chargedAmounts, []);
 
     const paid = await request(`/api/bookings/${booking.reference}/pay`, {
@@ -420,8 +459,8 @@ describe("Build 4 REST API", () => {
       `/api/bookings/${booking.reference}/tickets/${ticketToRefund.id}/refund`,
       { method: "POST", userId: "attendee-2" },
     );
-    assert.equal(outsider.status, 403);
-    assert.equal(outsider.body.error.code, "FORBIDDEN");
+    assert.equal(outsider.status, 404);
+    assert.equal(outsider.body.error.code, "NOT_FOUND");
     assert.deepEqual(refundRequests, []);
 
     const refunded = await request(
@@ -493,7 +532,8 @@ describe("Build 4 REST API", () => {
       method: "POST",
       userId: "attendee-2",
     });
-    assert.equal(outsider.status, 403);
+    assert.equal(outsider.status, 404);
+    assert.equal(outsider.body.error.code, "NOT_FOUND");
 
     const cancelled = await request(`/api/bookings/${booking.reference}/cancel`, {
       method: "POST",

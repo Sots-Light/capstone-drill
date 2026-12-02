@@ -6,14 +6,15 @@ export function createMockPaymentGateway({ shouldDecline = false } = {}) {
   }
 
   return {
-    async charge({ amountInKobo }) {
+    async charge({ amountInKobo, paymentToken }) {
       if (!Number.isSafeInteger(amountInKobo) || amountInKobo < 0) {
         throw new DomainError("VALIDATION", "Payment amount must be a whole number of kobo");
       }
-      const declined = typeof shouldDecline === "function"
+      const declinedByTestToken = paymentToken === "mock-card-declined";
+      const declinedByGateway = typeof shouldDecline === "function"
         ? shouldDecline({ amountInKobo })
         : shouldDecline;
-      return { approved: !declined, amountInKobo };
+      return { approved: !declinedByTestToken && !declinedByGateway, amountInKobo };
     },
 
     async refund({ amountInKobo }) {

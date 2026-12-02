@@ -1,5 +1,6 @@
 import * as api from "../api.js";
 import { clear, el, formatDate, formatMoney } from "../ui.js";
+import { setupNavigation } from "../session.js";
 
 const form = document.querySelector("#filters");
 const eventList = document.querySelector("#events");
@@ -21,8 +22,7 @@ function readFilters() {
 }
 
 function eventCard(event) {
-  const lowestPrice = Math.min(...event.tiers.map((tier) => tier.priceInKobo));
-  const availableSeats = event.tiers.reduce((sum, tier) => sum + tier.seatsLeft, 0);
+  const availableSeats = event.seatsLeft;
   const soldOut = availableSeats === 0;
   return el("li", { class: "event-card" }, [
     el("div", { class: "card-topline" }, [
@@ -40,7 +40,10 @@ function eventCard(event) {
     el("p", { class: "venue", text: event.venue }),
     el("p", { class: "event-date", text: formatDate(event.startsAt) }),
     el("div", { class: "card-bottom" }, [
-      el("p", { class: "starting-price", text: `From ${formatMoney(lowestPrice)}` }),
+      el("p", {
+        class: "starting-price",
+        text: event.minPriceInKobo === null ? "No tickets available" : `From ${formatMoney(event.minPriceInKobo)}`,
+      }),
       el("a", {
         class: "text-link",
         href: `/event.html?id=${encodeURIComponent(event.id)}`,
@@ -83,6 +86,7 @@ for (const control of ["city", "from", "to", "sort", "onlyAvailable"]) {
 }
 
 try {
+  await setupNavigation();
   await populateCities();
   await loadEvents();
 } catch (error) {

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="View your event bookings and tickets.">
+    <title>My tickets | TicketDrill</title>
+    <link rel="stylesheet" href="/css/styles.css">
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/">TicketDrill</a>
+      <nav id="account-nav" class="account-nav" aria-label="Account"></nav>
+    </header>
+    <main class="account-page">
+      <section aria-labelledby="tickets-heading">
+        <p class="eyebrow">Your account</p>
+        <h1 id="tickets-heading">My tickets</h1>
+        <p id="tickets-status" class="status" role="status">Loading your bookings…</p>
+        <ul id="my-bookings" class="booking-list"></ul>
+      </section>
+    </main>
+    <footer class="site-footer">
+      <p>Your booking list is private to your signed-in account.</p>
+    </footer>
+    <script type="module" src="/js/pages/tickets.js"></script>
+  </body>
+</html>

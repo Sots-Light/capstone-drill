@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -7,6 +8,8 @@ import { newId, newReference } from "../src/domain/ids.js";
 import { createSqliteRepository } from "../src/repositories/sqlite.js";
 
 const attendeeCount = 50;
+const tokenSecret = process.env.TOKEN_SECRET
+  ?? randomBytes(32).toString("base64url");
 const temporaryDirectory = await mkdtemp(path.join(tmpdir(), "capstone-oversell-"));
 const repository = createSqliteRepository({
   filename: path.join(temporaryDirectory, "oversell.sqlite"),
@@ -84,7 +87,15 @@ try {
   assert.ok(beforeSuccesses > 1, "The baseline check-then-book example did not reproduce overselling");
 
   const afterTier = await createOneSeatTier("After atomic reservation");
-  const application = createApplication({ repository });
+  const application = createApplication({ repository, tokenSecret });
+  const attendeeSessions = [];
+  for (let index = 0; index < attendeeCount; index += 1) {
+    attendeeSessions.push(await application.authService.signUp({
+        email: `oversell-attendee-${index + 1}@example.test`,
+        password: "oversell-demo-password",
+        role: "attendee",
+    }));
+  }
   server = application.server;
   await new Promise((resolve, reject) => {
     server.once("error", reject);
@@ -96,7 +107,7 @@ try {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        "x-user-id": `fixed-attendee-${index + 1}`,
+        authorization: `Bearer ${attendeeSessions[index].token}`,
       },
       body: JSON.stringify({
         tierId: afterTier.id,

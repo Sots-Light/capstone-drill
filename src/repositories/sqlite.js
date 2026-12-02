@@ -45,6 +45,19 @@ function insertUser(database, userId) {
   ).run(userId, new Date().toISOString());
 }
 
+function userFromRow(row) {
+  if (!row) return undefined;
+  return {
+    id: row.id,
+    email: row.email,
+    passwordHash: row.password_hash,
+    role: row.role,
+    status: row.status,
+    isAdmin: row.is_admin === 1,
+    createdAt: row.created_at,
+  };
+}
+
 function insertBooking(database, booking) {
   database.prepare(`
     INSERT INTO bookings (
@@ -115,6 +128,28 @@ export function createSqliteRepository({ filename } = {}) {
     return row ? tierFromRow(row) : undefined;
   }
 
+  function getBookingByReference(reference) {
+    const row = database.prepare(
+      "SELECT * FROM bookings WHERE reference = ?",
+    ).get(reference);
+    if (!row) return undefined;
+    const tickets = database.prepare(
+      "SELECT * FROM tickets WHERE booking_id = ?",
+    ).all(row.id).map(ticketFromRow);
+    return {
+      id: row.id,
+      reference: row.reference,
+      bookedBy: row.booked_by,
+      tierId: row.tier_id,
+      status: row.status,
+      createdAt: row.created_at,
+      ...(row.paid_at === null ? {} : { paidAt: row.paid_at }),
+      amountInKobo: Number(row.amount_in_kobo),
+      refundedAmountInKobo: Number(row.refunded_amount_in_kobo),
+      tickets,
+    };
+  }
+
   function listTiersForEvent(eventId) {
     return database.prepare(
       "SELECT * FROM ticket_tiers WHERE event_id = ?",
@@ -130,6 +165,64 @@ export function createSqliteRepository({ filename } = {}) {
   }
 
   return {
+    async createUser(user) {
+      const result = database.prepare(`
+        INSERT INTO users (id, email, password_hash, role, status, is_admin, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT DO NOTHING
+      `).run(
+        user.id,
+        user.email,
+        user.passwordHash,
+        user.role,
+        user.status,
+        user.isAdmin ? 1 : 0,
+        user.createdAt,
+      );
+      if (Number(result.changes) !== 1) {
+        throw new DomainError("EMAIL_TAKEN", "An account with this email already exists");
+      }
+      return user;
+    },
+
+    async saveUser(user) {
+      database.prepare(`
+        INSERT INTO users (id, email, password_hash, role, status, is_admin, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          email = excluded.email,
+          password_hash = excluded.password_hash,
+          role = excluded.role,
+          status = excluded.status,
+          is_admin = excluded.is_admin
+      `).run(
+        user.id,
+        user.email,
+        user.passwordHash,
+        user.role,
+        user.status,
+        user.isAdmin ? 1 : 0,
+        user.createdAt,
+      );
+      return user;
+    },
+
+    async getUserById(userId) {
+      return userFromRow(database.prepare("SELECT * FROM users WHERE id = ?").get(userId));
+    },
+
+    async getUserByEmail(email) {
+      return userFromRow(database.prepare(
+        "SELECT * FROM users WHERE lower(email) = ?",
+      ).get(email));
+    },
+
+    async listUsersByRoleAndStatus(role, status) {
+      return database.prepare(
+        "SELECT * FROM users WHERE role = ? AND status = ? ORDER BY created_at",
+      ).all(role, status).map(userFromRow);
+    },
+
     async saveEvent(event) {
       insertUser(database, event.organizerId);
       database.prepare(`
@@ -161,6 +254,13 @@ export function createSqliteRepository({ filename } = {}) {
 
     async listEvents() {
       return database.prepare("SELECT * FROM events").all().map((row) =>
+        eventFromRow(row, listTiersForEvent(row.id).map((tier) => tier.id)));
+    },
+
+    async listEventsByOrganizer(organizerId) {
+      return database.prepare(
+        "SELECT * FROM events WHERE organizer_id = ? ORDER BY starts_at",
+      ).all(organizerId).map((row) =>
         eventFromRow(row, listTiersForEvent(row.id).map((tier) => tier.id)));
     },
 
@@ -217,25 +317,14 @@ export function createSqliteRepository({ filename } = {}) {
     },
 
     async getBookingByReference(reference) {
-      const row = database.prepare(
-        "SELECT * FROM bookings WHERE reference = ?",
-      ).get(reference);
-      if (!row) return undefined;
-      const tickets = database.prepare(
-        "SELECT * FROM tickets WHERE booking_id = ?",
-      ).all(row.id).map(ticketFromRow);
-      return {
-        id: row.id,
-        reference: row.reference,
-        bookedBy: row.booked_by,
-        tierId: row.tier_id,
-        status: row.status,
-        createdAt: row.created_at,
-        ...(row.paid_at === null ? {} : { paidAt: row.paid_at }),
-        amountInKobo: Number(row.amount_in_kobo),
-        refundedAmountInKobo: Number(row.refunded_amount_in_kobo),
-        tickets,
-      };
+      return getBookingByReference(reference);
+    },
+
+    async listBookingsByUser(userId) {
+      const references = database.prepare(
+        "SELECT reference FROM bookings WHERE booked_by = ? ORDER BY created_at DESC",
+      ).all(userId);
+      return references.map(({ reference }) => getBookingByReference(reference));
     },
 
     close() {
