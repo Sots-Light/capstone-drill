@@ -12,7 +12,10 @@ describe("Build 7 authentication and authorization", () => {
   let adminToken;
 
   beforeEach(async () => {
-    application = createApplication({ tokenSecret: TOKEN_SECRET });
+    application = createApplication({
+      tokenSecret: TOKEN_SECRET,
+      ticketTokenSecret: "build-9-auth-test-ticket-token-secret-32-bytes",
+    });
     await application.authService.createInitialAdmin("admin@example.test", "admin-password");
     server = application.server;
     await new Promise((resolve, reject) => {

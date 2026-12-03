@@ -102,9 +102,46 @@ async function loadBookings() {
           el("li", { class: "confirmation-ticket" }, [
             el("span", { class: "ticket-holder", text: `${ticket.firstName} ${ticket.lastName}` }),
             el("span", { class: "ticket-id", text: `Ticket ID: ${ticket.id}` }),
-            el("span", { class: "section-note", text: `Status: ${ticket.status}` }),
+            el("span", {
+              class: "section-note",
+              text: `Status: ${ticket.status === "valid" && booking.status === "checked_in" ? "checked in" : ticket.status}`,
+            }),
           ]))),
       ]);
+      if (booking.checkedInAt) {
+        card.append(el("p", {
+          class: "section-note",
+          text: `Checked in at ${formatDate(booking.checkedInAt)}`,
+        }));
+      }
+
+      if (booking.checkinCode) {
+        const qrImage = el("img", {
+          class: "ticket-qr-image",
+          alt: `Entry QR code for booking ${booking.reference}`,
+        });
+        const qrSection = el("section", { class: "ticket-qr", "aria-label": "Entry QR code" }, [
+          el("h3", { text: "Entry QR code" }),
+          el("p", {
+            class: "section-note",
+            text: "Show this code to event staff. It covers all currently valid tickets in this booking.",
+          }),
+          qrImage,
+        ]);
+        try {
+          const qr = globalThis.qrcode(0, "M");
+          qr.addData(booking.checkinCode, "Byte");
+          qr.make();
+          qrImage.src = qr.createDataURL(6, 24);
+        } catch (error) {
+          qrSection.append(el("p", {
+            class: "error-message",
+            role: "alert",
+            text: `Could not create the QR code: ${error.message}`,
+          }));
+        }
+        card.append(qrSection);
+      }
 
       if (booking.status === "pending") {
         const holdLabel = el("p", { class: "section-note" });

@@ -87,7 +87,11 @@ try {
   assert.ok(beforeSuccesses > 1, "The baseline check-then-book example did not reproduce overselling");
 
   const afterTier = await createOneSeatTier("After atomic reservation");
-  const application = createApplication({ repository, tokenSecret });
+  const application = createApplication({
+    repository,
+    tokenSecret,
+    ticketTokenSecret: randomBytes(32).toString("base64url"),
+  });
   const attendeeSessions = [];
   for (let index = 0; index < attendeeCount; index += 1) {
     attendeeSessions.push(await application.authService.signUp({

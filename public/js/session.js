@@ -106,6 +106,9 @@ export async function setupNavigation() {
         text: user.status === "pending" ? "Approval pending" : "Organizer dashboard",
       }));
     }
+    if (user.role === "staff") {
+      navigation.append(el("a", { class: "header-link", href: "/checkin.html", text: "Check in tickets" }));
+    }
     navigation.append(el("button", {
       type: "button",
       class: "header-button",

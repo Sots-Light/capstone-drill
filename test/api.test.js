@@ -32,7 +32,11 @@ describe("Build 4 REST API", () => {
         return mockGateway.refund(details);
       },
     };
-    application = createApplication({ paymentGateway, tokenSecret });
+    application = createApplication({
+      paymentGateway,
+      tokenSecret,
+      ticketTokenSecret: "build-9-api-test-ticket-token-secret-32-bytes",
+    });
     await application.authService.createInitialAdmin("admin@example.test", "admin-password");
     ({ server } = application);
     await new Promise((resolve, reject) => {
@@ -520,7 +524,8 @@ describe("Build 4 REST API", () => {
   });
 
   it("cancels the owner's pending booking and refunds eligible paid bookings", async () => {
-    const { tier } = await createPublishedEvent({ capacity: 2 });
+    const startsAt = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
+    const { tier } = await createPublishedEvent({ capacity: 2, startsAt });
     const booking = (await createBooking(tier.id, {
       tickets: [
         { firstName: "Ada", lastName: "Obi" },

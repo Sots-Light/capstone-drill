@@ -5,6 +5,11 @@ import { DomainError } from "../domain/errors.js";
 import { createRouter } from "./router.js";
 
 const MAX_JSON_BODY_BYTES = 1024 * 1024;
+const SECURITY_HEADERS = {
+  "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
+  "referrer-policy": "no-referrer",
+  "x-content-type-options": "nosniff",
+};
 
 const CONTENT_TYPES = {
   ".css": "text/css; charset=utf-8",
@@ -34,6 +39,9 @@ function statusForError(error) {
   if (["ALREADY_ON_WAITLIST", "BOOKING_EXPIRED", "OFFER_EXPIRED", "NOT_SOLD_OUT", "EVENT_STARTED"].includes(error.code)) return 409;
   if (error.code === "NOT_FOUND") return 404;
   if (error.code === "FORBIDDEN") return 403;
+  if (error.code === "INVALID") return 400;
+  if (error.code === "DUPLICATE_SCAN") return 409;
+  if (error.code === "RATE_LIMITED") return 429;
   if (error.code === "PAYLOAD_TOO_LARGE") return 413;
   if (error.code === "PAYMENT_DECLINED") return 402;
   if (error.code === "REFUND_DECLINED") return 402;
@@ -136,6 +144,9 @@ export function createApp({ publicDir = path.resolve("public"), router = createR
   }));
 
   return createServer(async (request, response) => {
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+      response.setHeader(name, value);
+    }
     try {
       let requestUrl;
       try {
@@ -152,6 +163,7 @@ export function createApp({ publicDir = path.resolve("public"), router = createR
           params: matched.params,
           pathname: requestUrl.pathname,
           searchParams: requestUrl.searchParams,
+          clientIp: request.socket.remoteAddress ?? "unknown",
         });
         if (response.writableEnded) return;
         const statusCode = result?.statusCode ?? 200;

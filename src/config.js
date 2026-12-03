@@ -12,5 +12,14 @@ export function getConfig(environment = process.env) {
     throw new Error("TOKEN_SECRET must be set to a random value of at least 32 bytes");
   }
 
-  return { port, tokenSecret };
+  const ticketTokenSecret = environment.TICKET_TOKEN_SECRET;
+  if (
+    typeof ticketTokenSecret !== "string"
+    || Buffer.byteLength(ticketTokenSecret) < 32
+    || ticketTokenSecret === tokenSecret
+  ) {
+    throw new Error("TICKET_TOKEN_SECRET must be a separate random value of at least 32 bytes");
+  }
+
+  return { port, tokenSecret, ticketTokenSecret };
 }

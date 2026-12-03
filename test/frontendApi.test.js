@@ -4,6 +4,7 @@ import {
   approveOrganizer,
   acceptWaitlistOffer,
   cancelBooking,
+  checkinTicket,
   createBooking,
   getCancellationQuote,
   getEvent,
@@ -164,5 +165,23 @@ describe("Build 7 browser API client", () => {
     });
     assert.equal(calls[3].url, "/api/waitlist/offers");
     assert.equal(calls[4].url, "/api/waitlist/entry%2Fone/accept");
+  });
+
+  it("sends staff check-in requests to the protected endpoint", async () => {
+    responseBody = {
+      status: "checked_in",
+      bookingReference: "ABCD-1234",
+      checkedInAt: "2030-01-01T10:00:00.000Z",
+    };
+    const result = await checkinTicket("signed-code", "event-1");
+
+    assert.equal(result.status, "checked_in");
+    assert.equal(calls[0].url, "/api/checkin");
+    assert.equal(calls[0].options.method, "POST");
+    assert.deepEqual(JSON.parse(calls[0].options.body), {
+      code: "signed-code",
+      eventId: "event-1",
+    });
+    assert.match(calls[0].options.headers.authorization, /^Bearer /);
   });
 });

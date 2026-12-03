@@ -76,6 +76,9 @@ describe("HTTP server skeleton", () => {
     const response = await fetch(`${baseUrl}/sample.txt`);
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("content-type"), "text/plain; charset=utf-8");
+    assert.match(response.headers.get("content-security-policy"), /script-src 'self'/);
+    assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(response.headers.get("referrer-policy"), "no-referrer");
     assert.equal(await response.text(), "static content");
   });
 
@@ -89,13 +92,32 @@ describe("HTTP server skeleton", () => {
 
   it("uses PORT or defaults to 3000, rejecting invalid port values", () => {
     const tokenSecret = "build-7-server-test-secret-32-bytes-min";
-    assert.deepEqual(getConfig({ TOKEN_SECRET: tokenSecret }), { port: 3000, tokenSecret });
+    const ticketTokenSecret = "build-9-server-test-ticket-secret-32-bytes";
     assert.deepEqual(
-      getConfig({ PORT: "4321", TOKEN_SECRET: tokenSecret }),
-      { port: 4321, tokenSecret },
+      getConfig({ TOKEN_SECRET: tokenSecret, TICKET_TOKEN_SECRET: ticketTokenSecret }),
+      { port: 3000, tokenSecret, ticketTokenSecret },
     );
-    assert.throws(() => getConfig({ PORT: "70000", TOKEN_SECRET: tokenSecret }), /PORT/);
-    assert.throws(() => getConfig({ PORT: "not-a-port", TOKEN_SECRET: tokenSecret }), /PORT/);
+    assert.deepEqual(
+      getConfig({ PORT: "4321", TOKEN_SECRET: tokenSecret, TICKET_TOKEN_SECRET: ticketTokenSecret }),
+      { port: 4321, tokenSecret, ticketTokenSecret },
+    );
+    assert.throws(
+      () => getConfig({ PORT: "70000", TOKEN_SECRET: tokenSecret, TICKET_TOKEN_SECRET: ticketTokenSecret }),
+      /PORT/,
+    );
+    assert.throws(
+      () => getConfig({ PORT: "not-a-port", TOKEN_SECRET: tokenSecret, TICKET_TOKEN_SECRET: ticketTokenSecret }),
+      /PORT/,
+    );
     assert.throws(() => getConfig({}), /TOKEN_SECRET/);
+    assert.throws(() => getConfig({ TOKEN_SECRET: tokenSecret }), /TICKET_TOKEN_SECRET/);
+    assert.throws(
+      () => getConfig({ TOKEN_SECRET: tokenSecret, TICKET_TOKEN_SECRET: "short" }),
+      /separate random value/,
+    );
+    assert.throws(
+      () => getConfig({ TOKEN_SECRET: tokenSecret, TICKET_TOKEN_SECRET: tokenSecret }),
+      /separate/,
+    );
   });
 });

@@ -23,6 +23,7 @@ export function openDatabase(filename = defaultDatabasePath) {
     ["expires_at", "TEXT"],
     ["payment_claim", "TEXT"],
     ["cancellation_claim", "TEXT"],
+    ["checked_in_at", "TEXT"],
   ]) {
     if (!bookingColumns.has(name)) {
       database.exec(`ALTER TABLE bookings ADD COLUMN ${name} ${definition}`);

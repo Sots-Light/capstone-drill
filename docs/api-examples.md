@@ -4,7 +4,7 @@ These examples use signed bearer tokens. The old `x-user-id` header examples fro
 
 ## 1. Prepare local environment and create the first admin
 
-Copy `.env.example` to `.env` and set a private random `TOKEN_SECRET` of at least 32 bytes, plus the first admin email and password:
+Copy `.env.example` to `.env` and set separate private random values of at least 32 bytes for `TOKEN_SECRET` and `TICKET_TOKEN_SECRET`, plus the first admin email and password:
 
 ```bash
 cp .env.example .env

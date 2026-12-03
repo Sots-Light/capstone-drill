@@ -9,11 +9,15 @@ export function startServer(options = {}) {
     ...process.env,
     ...(options.port === undefined ? {} : { PORT: String(options.port) }),
     ...(options.tokenSecret === undefined ? {} : { TOKEN_SECRET: options.tokenSecret }),
+    ...(options.ticketTokenSecret === undefined
+      ? {}
+      : { TICKET_TOKEN_SECRET: options.ticketTokenSecret }),
   });
   const repository = options.repository
     ?? createSqliteRepository({ filename: defaultDatabasePath });
   const application = createApplication({
     tokenSecret: config.tokenSecret,
+    ticketTokenSecret: config.ticketTokenSecret,
     publicDir: options.publicDir,
     paymentGateway: options.paymentGateway,
     repository,

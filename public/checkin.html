@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Check in event attendees with a valid ticket QR code.">
+    <title>Ticket check-in | TicketDrill</title>
+    <link rel="stylesheet" href="/css/styles.css">
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/">TicketDrill</a>
+      <nav id="account-nav" class="account-nav" aria-label="Account"></nav>
+    </header>
+    <main class="account-page">
+      <section>
+        <p class="eyebrow">Staff access</p>
+        <h1>Ticket check-in</h1>
+        <p id="checkin-page-status" class="status" role="status">Checking your account…</p>
+      </section>
+      <section id="checkin-panel" class="panel form-panel" aria-labelledby="checkin-heading" hidden>
+        <h2 id="checkin-heading">Admit a booking</h2>
+        <form id="checkin-form" class="form-grid">
+          <div class="field">
+            <label for="checkin-event">Event</label>
+            <select id="checkin-event" required>
+              <option value="">Choose an event</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="checkin-code">Ticket QR code</label>
+            <input id="checkin-code" name="code" autocomplete="off" required>
+          </div>
+          <p class="section-note">
+            Paste the code or use a QR scanner that types into this field and submits with Enter.
+            You can also use your camera where this browser supports QR detection.
+          </p>
+          <div class="checkin-actions">
+            <button id="checkin-submit" class="button button-primary" type="submit">Check in</button>
+            <button id="camera-start" class="button button-secondary" type="button">Use camera</button>
+            <button id="camera-stop" class="button button-secondary" type="button" hidden>Stop camera</button>
+          </div>
+          <video id="checkin-camera" class="checkin-camera" playsinline hidden></video>
+          <p id="checkin-result" class="form-message" role="status" aria-live="polite"></p>
+        </form>
+      </section>
+    </main>
+    <footer class="site-footer">
+      <p>Only staff accounts can check in a booking. A checked-in code cannot be used again.</p>
+    </footer>
+    <script type="module" src="/js/pages/checkin.js"></script>
+  </body>
+</html>

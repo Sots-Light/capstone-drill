@@ -93,6 +93,30 @@ export function createMemoryRepository() {
       return bookingsByReference.get(reference);
     },
 
+    async checkInBooking(reference, eventId, checkedInAt) {
+      const booking = bookingsByReference.get(reference);
+      if (!booking) return { result: "invalid" };
+      const tier = tiers.get(booking.tierId);
+      if (!tier || tier.eventId !== eventId) return { result: "invalid" };
+      if (booking.status === "checked_in" && booking.checkedInAt) {
+        return { result: "duplicate", checkedInAt: booking.checkedInAt };
+      }
+      if (
+        booking.status !== "paid"
+        || !booking.tickets.some((ticket) => ticket.status === "valid")
+      ) {
+        return { result: "invalid" };
+      }
+
+      booking.status = "checked_in";
+      booking.checkedInAt = checkedInAt;
+      return {
+        result: "checked_in",
+        eventTitle: events.get(tier.eventId)?.title,
+        checkedInAt,
+      };
+    },
+
     async listBookingsByUser(userId) {
       return [...bookings.values()].filter((booking) => booking.bookedBy === userId);
     },

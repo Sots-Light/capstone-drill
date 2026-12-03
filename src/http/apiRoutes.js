@@ -1,6 +1,7 @@
 import { DomainError } from "../domain/errors.js";
 import { createGuards } from "./guards.js";
 import { createRouter } from "./router.js";
+import { createRateLimiter } from "../lib/rateLimit.js";
 
 function parseBoolean(value, field) {
   if (value === undefined) return undefined;
@@ -38,19 +39,23 @@ export function createApiRouter({
   eventService,
   bookingService,
   waitlistService,
+  checkinService,
   tokenSecret,
 }) {
   const router = createRouter();
   const guards = createGuards({ authService, tokenSecret });
+  const loginRateLimit = createRateLimiter({ limit: 10, windowMilliseconds: 15 * 60 * 1000 });
+  const checkinRateLimit = createRateLimiter({ limit: 30, windowMilliseconds: 60 * 1000 });
 
   router.add("POST", "/api/auth/signup", async ({ request }) => ({
     statusCode: 201,
     body: await authService.signUp(request.body),
   }));
 
-  router.add("POST", "/api/auth/login", async ({ request }) => ({
-    body: await authService.logIn(request.body),
-  }));
+  router.add("POST", "/api/auth/login", async ({ request, clientIp }) => {
+    loginRateLimit.consume(clientIp);
+    return { body: await authService.logIn(request.body) };
+  });
 
   router.add("GET", "/api/auth/me", async ({ request }) => {
     const user = await guards.requireUser(request);
@@ -109,7 +114,14 @@ export function createApiRouter({
 
   router.add("GET", "/api/bookings", async ({ request }) => {
     const user = await guards.requireRole("attendee")(request);
-    return { body: await bookingService.listBookingsForAttendee(user.id) };
+    const bookings = await bookingService.listBookingsForAttendee(user.id);
+    return {
+      body: bookings.map((booking) => (
+        ["paid", "checked_in"].includes(booking.status)
+          ? { ...booking, checkinCode: checkinService.createCode(booking.reference) }
+          : booking
+      )),
+    };
   });
 
   router.add("GET", "/api/bookings/:reference", async ({ request, params }) => {
@@ -165,6 +177,12 @@ export function createApiRouter({
   router.add("POST", "/api/waitlist/:id/accept", async ({ request, params }) => {
     const user = await guards.requireRole("attendee")(request);
     return { body: await waitlistService.accept(user.id, params.id) };
+  });
+
+  router.add("POST", "/api/checkin", async ({ request, clientIp }) => {
+    checkinRateLimit.consume(clientIp);
+    await guards.requireRole("staff")(request);
+    return { body: await checkinService.checkIn(request.body?.code, request.body?.eventId) };
   });
 
   router.add("GET", "/api/admin/organizers", async ({ request }) => {

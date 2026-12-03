@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS bookings (
   payment_claim TEXT,
   cancellation_claim TEXT,
   paid_at TEXT,
+  checked_in_at TEXT,
   amount_in_kobo INTEGER NOT NULL CHECK (amount_in_kobo > 0),
   refunded_amount_in_kobo INTEGER NOT NULL DEFAULT 0
     CHECK (refunded_amount_in_kobo >= 0 AND refunded_amount_in_kobo <= amount_in_kobo)

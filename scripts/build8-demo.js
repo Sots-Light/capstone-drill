@@ -19,6 +19,7 @@ const adminPassword = randomBytes(18).toString("base64url");
 const application = createApplication({
   repository,
   tokenSecret: randomBytes(32).toString("hex"),
+  ticketTokenSecret: randomBytes(32).toString("hex"),
 });
 let maintenanceTimer;
 

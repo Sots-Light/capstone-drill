@@ -36,7 +36,11 @@ describe("SQLite last-seat booking concurrency", () => {
     tierId = tier.id;
     await eventService.publishEvent("organizer-1", event.id);
 
-    const application = createApplication({ repository, tokenSecret });
+    const application = createApplication({
+      repository,
+      tokenSecret,
+      ticketTokenSecret: "build-9-oversell-ticket-token-secret-32-bytes",
+    });
     attendeeTokens = [];
     for (let index = 0; index < 50; index += 1) {
       attendeeTokens.push(await application.authService.signUp({

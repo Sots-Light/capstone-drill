@@ -77,8 +77,8 @@ function insertBooking(database, booking) {
   database.prepare(`
     INSERT INTO bookings (
       id, reference, booked_by, tier_id, status, created_at, expires_at, paid_at,
-      amount_in_kobo, refunded_amount_in_kobo
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      checked_in_at, amount_in_kobo, refunded_amount_in_kobo
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       reference = excluded.reference,
       booked_by = excluded.booked_by,
@@ -87,6 +87,7 @@ function insertBooking(database, booking) {
       created_at = excluded.created_at,
       expires_at = excluded.expires_at,
       paid_at = excluded.paid_at,
+      checked_in_at = excluded.checked_in_at,
       amount_in_kobo = excluded.amount_in_kobo,
       refunded_amount_in_kobo = excluded.refunded_amount_in_kobo
   `).run(
@@ -98,6 +99,7 @@ function insertBooking(database, booking) {
     booking.createdAt,
     booking.expiresAt ?? null,
     booking.paidAt ?? null,
+    booking.checkedInAt ?? null,
     booking.amountInKobo,
     booking.refundedAmountInKobo ?? 0,
   );
@@ -197,6 +199,7 @@ export function createSqliteRepository({ filename } = {}) {
       createdAt: row.created_at,
       ...(row.expires_at === null ? {} : { expiresAt: row.expires_at }),
       ...(row.paid_at === null ? {} : { paidAt: row.paid_at }),
+      ...(row.checked_in_at === null ? {} : { checkedInAt: row.checked_in_at }),
       amountInKobo: Number(row.amount_in_kobo),
       refundedAmountInKobo: Number(row.refunded_amount_in_kobo),
       tickets,
@@ -633,6 +636,46 @@ export function createSqliteRepository({ filename } = {}) {
 
     async getBookingByReference(reference) {
       return getBookingByReference(reference);
+    },
+
+    async checkInBooking(reference, eventId, checkedInAt) {
+      const updated = database.prepare(`
+        UPDATE bookings
+        SET status = 'checked_in', checked_in_at = ?
+        WHERE reference = ? AND status = 'paid'
+          AND EXISTS (
+            SELECT 1 FROM ticket_tiers
+            WHERE ticket_tiers.id = bookings.tier_id
+              AND ticket_tiers.event_id = ?
+          )
+          AND EXISTS (
+            SELECT 1 FROM tickets
+            WHERE tickets.booking_id = bookings.id AND tickets.status = 'valid'
+          )
+      `).run(checkedInAt, reference, eventId);
+      if (Number(updated.changes) === 1) {
+        const row = database.prepare(`
+          SELECT events.title AS event_title
+          FROM bookings
+          JOIN ticket_tiers ON ticket_tiers.id = bookings.tier_id
+          JOIN events ON events.id = ticket_tiers.event_id
+          WHERE bookings.reference = ?
+        `).get(reference);
+        return { result: "checked_in", eventTitle: row.event_title, checkedInAt };
+      }
+
+      const row = database.prepare(`
+        SELECT bookings.status, bookings.checked_in_at, events.id AS event_id
+        FROM bookings
+        JOIN ticket_tiers ON ticket_tiers.id = bookings.tier_id
+        JOIN events ON events.id = ticket_tiers.event_id
+        WHERE bookings.reference = ?
+      `).get(reference);
+      if (!row || row.event_id !== eventId) return { result: "invalid" };
+      if (row.status === "checked_in" && row.checked_in_at) {
+        return { result: "duplicate", checkedInAt: row.checked_in_at };
+      }
+      return { result: "invalid" };
     },
 
     async listBookingsByUser(userId) {
